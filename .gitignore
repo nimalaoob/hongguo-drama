@@ -90,6 +90,9 @@ dist-signed/
 WINDOWS_HANDOFF.md
 media/
 
+# 构建前的旧产物暂存区（mv 过来避开 electron-builder / vite 的批量删除守卫）
+.build-backup/
+
 # Local release and preview material
 verification/
 rollback/
