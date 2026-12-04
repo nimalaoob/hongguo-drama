@@ -17,12 +17,14 @@ import AnnouncementNotice from './components/AnnouncementNotice';
 import DramaFeed from './components/DramaFeed';
 import ReleaseCalendar from './components/ReleaseCalendar';
 import AccountManagement from './components/AccountManagement';
+import LocalLibrary from './components/LocalLibrary';
 
 const MENU = [
   { id: 'browse', label: '发现短剧', icon: Home },
   { id: 'feed', label: '热播推荐', icon: Film },
   { id: 'download', label: '搜索与下载', icon: Search },
   { id: 'player', label: '我的剧库', icon: Play },
+  { id: 'library', label: '本地剧库', icon: Film },
   { id: 'history', label: '观看记录', icon: Clock },
   { id: 'calendar', label: '收藏与上新', icon: Clock },
   { id: 'manager', label: '下载管理', icon: Download },
@@ -156,6 +158,8 @@ export default function App({ platformPages = {} }) {
         }} />;
       case 'history':
         return <WatchHistory active={page === id} onNavigate={navigate} />;
+      case 'library':
+        return <LocalLibrary active={page === id} onNavigate={navigate} />;
       case 'account':
         return <AccountManagement active={page === id} />;
       case 'manager':

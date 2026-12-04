@@ -149,6 +149,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getSeriesProgress: () => ipcRenderer.invoke('get-series-progress'),
   warmSeriesProgress: (seriesId) => ipcRenderer.invoke('warm-series-progress', seriesId),
   getSeriesEpisodes: (seriesId) => ipcRenderer.invoke('get-series-episodes', seriesId),
+  // 本地剧库
+  getLocalLibrary: () => ipcRenderer.invoke('get-local-library'),
+  getLocalLibraryDetail: (seriesId, options) => ipcRenderer.invoke('get-local-library-detail', seriesId, options),
   downloadSingleEpisode: (seriesId, vidIndex, quality) =>
     ipcRenderer.invoke('download-single-episode', seriesId, vidIndex, quality),
   downloadFollowingEpisodes: (seriesId, vidIndex, quality) =>

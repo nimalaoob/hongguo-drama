@@ -5282,6 +5282,230 @@ ipcMain.handle('get-storage-usage', async () => {
   }
 });
 
+/**
+ * 本地剧库：返回「剧 → 季 → 集」的聚合视图，供卡片墙页面使用。
+ *
+ * 与播放器的 get-series-episodes 区别：
+ *  - 一次覆盖所有剧（卡片墙要全量）
+ *  - 每部剧只做轻量扫描（目录列举 + 文件大小），不做逐文件身份校验（太慢）
+ *  - 同剧多季按「基础剧名」合并成一组，每季仍是独立的 series_id
+ */
+ipcMain.handle('get-local-library', async () => {
+  try {
+    const localLibrary = require('./src/native/local-library');
+    const rows = [];
+    const seen = new Set();
+    for (const target of deletionTargets()) {
+      const sid = String(target.series_id || '').trim();
+      if (!sid || seen.has(sid)) continue;
+      seen.add(sid);
+      const entry = seriesRegistry.find(item => String(item.series_id) === sid);
+      const title = target.series_title || entry?.series_title || '';
+
+      // 剧集基线：以档案里的完整在线分集列表为准（决定「共几集」）
+      const baseEpisodes = Array.isArray(entry?.episodes) ? entry.episodes : [];
+      // 磁盘与任务：决定「已下载几集」
+      const owned = collectSeriesEpisodeFiles(sid, title);
+      const taskByIndex = new Map();
+      for (const task of downloadTasks) {
+        if (String(task?.hongguoInfo?.series_id) !== sid) continue;
+        const index = Number(task.hongguoInfo.vid_index);        const previous = taskByIndex.get(index);
+        if (!previous || (task.startTime || 0) > (previous.startTime || 0)) taskByIndex.set(index, task);
+      }
+      const scannedByIndex = new Map();
+      let bytes = 0;
+      for (const item of owned.ordered || []) {
+        const index = Number(item.vid_index);
+        if (!scannedByIndex.has(index)) scannedByIndex.set(index, item);
+        // collectSeriesEpisodeFiles 的 ordered 不带 size，这里补一次 stat。
+        // 体积是卡片墙的关键信息（截图里的「935 MB」），不能为空。
+        let size = Number(item.size) || 0;
+        if (!size && item.path) {
+          try {
+            const stat = fs.statSync(item.path);
+            if (stat.isFile()) size = stat.size;
+          } catch (_) { /* 文件可能已被移动或删除 */ }
+        }
+        if (size) bytes += size;
+      }
+
+      const episodes = baseEpisodes.map(episode => {
+        const index = Number(episode.vid_index);
+        const task = taskByIndex.get(index);
+        const scanned = scannedByIndex.get(index);
+        let status = 'missing', fileSize = 0, savePath = '', progress = 0;
+        let actualQuality = '';
+        if (task?.savePath) {
+          savePath = task.savePath;
+          actualQuality = task.actualQuality || '';
+          if (scanned?.task === task || (scanned && scanned.task !== task)) {
+            status = 'completed';
+            fileSize = scanned.size || 0;
+            savePath = scanned.path || savePath;
+          } else if (task.status === 'downloading') {
+            status = 'downloading'; progress = task.progress || 0;
+          } else if (task.status === 'pending') status = 'pending';
+          else if (task.status !== 'completed') status = task.status;
+        }
+        return localLibrary.normalizeEpisode({
+          vid: episode.vid, vid_index: index, title: episode.title,
+          status, fileSize, savePath, progress, actualQuality,
+          error: task?.error || '', locked: episode.locked === true,
+        });
+      });
+
+      // 档案缺失（老任务/被清理）时，用磁盘扫描出的集号兜底，保证卡片不空
+      if (!episodes.length && scannedByIndex.size) {
+        for (const [index, item] of scannedByIndex) {
+          episodes.push(localLibrary.normalizeEpisode({
+            vid: '', vid_index: index, title: item.filename || '',
+            status: 'completed', fileSize: item.size || 0, savePath: item.path || '',
+          }));
+        }
+      }
+
+      const downloaded = episodes.filter(ep => ep.downloaded).length;
+      const total = Math.max(episodes.length, Number(entry?.total) || 0);
+      rows.push({
+        series_id: sid,
+        title: title || '未命名短剧',
+        cover: entry?.cover || '',
+        season: localLibrary.seasonNumberOf(title),
+        total,
+        downloaded,
+        bytes,
+        available: true,
+        episodes,
+      });
+    }
+
+    // ── 季号校准 ────────────────────────────────────────────────
+    // 从剧名解析出的季号是不可靠的：第一季的剧名根本没有「第一季」后缀，
+    // 而 registry 兜底又按插入顺序编号，会把「凡人百世书」标成第 3 季。
+    // 这里按剧（family）取一次在线的权威分季表，用 series_id 反查真实季号。
+    const byFamily = new Map();
+    for (const row of rows) {
+      const key = localLibrary.baseTitleOf(row.title) || row.title;
+      if (!byFamily.has(key)) byFamily.set(key, []);
+      byFamily.get(key).push(row);
+    }
+    for (const [key, familyRows] of byFamily) {
+      const anchor = familyRows[0];
+      try {
+        const resolved = await seriesSeasons.seriesSeasons(anchor.series_id, {
+          registry: seriesRegistry.filter(item => !item.forgotten),
+          title: anchor.title,
+          fetchFromSource: id => hongguo.fetchSeriesSeasons(id, { deadline: Date.now() + 12000 }),
+        });
+        const indexById = new Map();
+        const coverById = new Map();
+        for (const season of resolved?.seasons || []) {
+          if (season?.series_id) {
+            indexById.set(String(season.series_id), Number(season.index) || 0);
+            // 在线分季表给的封面来自 byteimg（可访问）；
+            // 档案里存的是 fqnovelpic 的签名地址，直接访问会 403。
+            // 所以这里顺手把可用封面换过来。
+            if (season?.cover) coverById.set(String(season.series_id), season.cover);
+          }
+        }
+        for (const row of familyRows) {
+          // 季号校准：只有多季剧才需要（单季剧顺序号无所谓）
+          if (familyRows.length > 1) {
+            const authoritative = indexById.get(String(row.series_id));
+            if (authoritative) row.season = authoritative;
+          }
+          const cover = coverById.get(String(row.series_id));
+          if (cover) row.cover = cover;
+        }
+        // 家族封面取第一季的在线封面（fallback 到档案）
+        if (!familyRows[0].cover && familyRows.some(row => row.cover)) {
+          const withCover = familyRows.find(row => row.cover);
+          familyRows.forEach(row => { if (!row.cover) row.cover = withCover.cover; });
+        }
+      } catch (error) {
+        console.warn('[Library] 季号校准失败:', error.message);
+      }
+    }
+
+    const families = localLibrary.buildLibrary(rows);
+    const totalBytes = families.reduce((sum, family) => sum + family.bytes, 0);
+    const totalEpisodes = families.reduce((sum, family) => sum + family.total, 0);
+    const downloadedEpisodes = families.reduce((sum, family) => sum + family.downloaded, 0);
+    return {
+      success: true,
+      families,
+      stats: {
+        dramas: families.length,
+        seasons: rows.length,
+        totalEpisodes,
+        downloadedEpisodes,
+        missingEpisodes: Math.max(0, totalEpisodes - downloadedEpisodes),
+        totalBytes,
+      },
+    };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
+/**
+ * 剧库详情：某部剧（某一季）的分集清单，含未下载集的补下载所需信息。
+ * 与 get-series-episodes 的差别：带 fileUrl（可直接播放）与在线基线（对照未下载集）。
+ */
+ipcMain.handle('get-local-library-detail', async (event, seriesId, options = {}) => {
+  try {
+    const sid = String(seriesId || '').trim();
+    if (!sid) return { success: false, error: '缺少剧集编号' };
+    const localLibrary = require('./src/native/local-library');
+    const entry = seriesRegistry.find(item => String(item.series_id) === sid);
+    // 本机档案里没有这一季（例如只搜过 S1 却切到了 S2），就现查一次在线分集，
+    // 否则详情页会显示 0 集，用户根本没法补下载。
+    let online = null;
+    if (!entry || !Array.isArray(entry.episodes) || !entry.episodes.length) {
+      try {
+        online = await hongguo.fetchEpisodeList(sid, { season: Number(options.season) || 0 });
+        // 登记进档案：否则「下载单集」会因为找不到档案而直接失败
+        // （download-single-episode 依赖 seriesRegistry 里的分集记录）。
+        if (online?.episodes?.length) {
+          try { upsertSeriesRegistry({ ...online, season: Number(options.season) || 0 }); }
+          catch (error) { console.warn('[Library] 剧集档案登记失败:', error.message); }
+        }
+      } catch (error) {
+        console.warn('[Library] 在线分集获取失败:', error.message);
+      }
+    }
+    const data = await seriesEpisodesData(sid);
+    const episodes = (data.episodes || []).map(localLibrary.normalizeEpisode);
+    // 档案是空但在线有分集时，用在线列表补齐「共几集」和「哪些还没下」
+    if (!episodes.length && online?.episodes?.length) {
+      const downloadedIndexes = new Set(episodes.filter(ep => ep.downloaded).map(ep => ep.vid_index));
+      for (const episode of online.episodes) {
+        const index = Number(episode.vid_index);
+        episodes.push(localLibrary.normalizeEpisode({
+          vid: episode.vid, vid_index: index, title: episode.title,
+          status: downloadedIndexes.has(index) ? 'completed' : 'missing',
+          locked: episode.locked === true,
+        }));
+      }
+      episodes.sort((a, b) => a.vid_index - b.vid_index);
+    }
+    return {
+      success: true,
+      data: {
+        series_id: sid,
+        series_title: data.series_title || online?.series_title || entry?.series_title || '',
+        cover: data.cover || entry?.cover || online?.cover || '',
+        seriesDir: data.seriesDir || '',
+        total: Math.max(data.total || 0, episodes.length),
+        completedCount: episodes.filter(ep => ep.downloaded).length,
+        episodes,
+      },
+    };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
+
 /** 删除所有已下载的本地文件（剧集档案保留，之后仍可在线看） */
 ipcMain.handle('delete-all-downloaded', async () => {
   try {
