@@ -27,6 +27,7 @@ const sourcePack = require('../src/native/source-pack');
 const ROOT = path.join(__dirname, '..');
 const POLICY_FILE = path.join(ROOT, 'source-packs', 'policy.json');
 const PACK_FILE = path.join(ROOT, 'source-packs', 'hongguo-playback.pack.json');
+const PLAIN_FILE = path.join(ROOT, 'source-packs', 'hongguo-playback.payload.json');
 const KEY_IDS = { primary: 'primary-2026-11', standby: 'standby-2026-11' };
 
 function parseArgs(argv) {
@@ -58,6 +59,8 @@ function main() {
   const keysDir = path.resolve(args.keysDir || path.join(ROOT, '..', 'fork-signing-keys'));
   const policyFile = args.policy ? path.resolve(args.policy) : POLICY_FILE;
   const outFile = args.out ? path.resolve(args.out) : PACK_FILE;
+  // 自定义输出路径时明文载荷跟着走，否则留在默认位置
+  const plainFile = args.out ? path.resolve(args.out).replace(/\.pack\.json$/, '.payload.json') : PLAIN_FILE;
   const keyId = KEY_IDS[args.key];
 
   if (!keyId) {
@@ -124,9 +127,13 @@ function main() {
   }
 
   fs.writeFileSync(outFile, JSON.stringify(envelope, null, 2) + '\n', 'utf8');
+  // 明文载荷同步落盘：scripts/source-pack-check.cjs 会比对它和签名内的载荷，
+  // 两者不一致说明有人在手改 pack.json，必须让这个检查响。
+  fs.writeFileSync(plainFile, JSON.stringify(payload, null, 2) + '\n', 'utf8');
 
   console.log('片源包已签名 ✓');
   console.log(`  输出      : ${path.relative(ROOT, outFile)}`);
+  console.log(`  明文载荷  : ${path.relative(ROOT, plainFile)}`);
   console.log(`  revision  : ${previousRevision} → ${parsed.revision}`);
   console.log(`  路由条数  : ${parsed.policy.routes.length}`);
   console.log(`  签名密钥  : ${parsed.keyId}`);
