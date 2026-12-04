@@ -6,11 +6,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { normalizePolicy, setPolicy } = require('./source-policy');
 
-const DEFAULT_URL = 'https://raw.githubusercontent.com/jackotom/hongguo-drama/main/source-packs/hongguo-playback.pack.json';
+const DEFAULT_URL = 'https://raw.githubusercontent.com/nimalaoob/hongguo-drama/main/source-packs/hongguo-playback.pack.json';
 const MIRRORS = Object.freeze([
   DEFAULT_URL,
-  'https://cdn.jsdelivr.net/gh/jackotom/hongguo-drama@main/source-packs/hongguo-playback.pack.json',
-  'https://fastly.jsdelivr.net/gh/jackotom/hongguo-drama@main/source-packs/hongguo-playback.pack.json',
+  'https://cdn.jsdelivr.net/gh/nimalaoob/hongguo-drama@main/source-packs/hongguo-playback.pack.json',
+  'https://fastly.jsdelivr.net/gh/nimalaoob/hongguo-drama@main/source-packs/hongguo-playback.pack.json',
+  // 上游作为最后兜底：片源包由上游密钥签名，若上游继续更新，fork 仍能取到
+  'https://raw.githubusercontent.com/jackotom/hongguo-drama/main/source-packs/hongguo-playback.pack.json',
 ]);
 const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const MAX_PACK_BYTES = 256 * 1024;
@@ -23,8 +25,8 @@ function publicKey(base64) {
 }
 
 const SOURCE_PACK_KEYS = Object.freeze({
-  [ACTIVE_KEY_ID]: publicKey('MCowBQYDK2VwAyEAjuRI96E/T54X9FP806UEfoS1cwnWPsvPAnePBFSWA6M='),
-  [STANDBY_KEY_ID]: publicKey('MCowBQYDK2VwAyEA+WpDTdstYLrCl9EdDwtSV1PrwojElbPnOZk1LoXwnEU='),
+  [ACTIVE_KEY_ID]: publicKey('MCowBQYDK2VwAyEAmPuAonWch+gUjPLWItH8Cb5TnNUhOxTnCS+0e+qL64Q='),
+  [STANDBY_KEY_ID]: publicKey('MCowBQYDK2VwAyEAal8HlkfoyUM1KnjT4CUgA4ODfQqBHpE8yhSkJME3FhY='),
 });
 
 function canonicalize(value) {

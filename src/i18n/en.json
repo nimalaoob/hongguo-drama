@@ -1377,5 +1377,9 @@
   "上移": "Move up",
   "下移": "Move down",
   "取源顺序保存失败": "Could not save source priority",
-  "取源优先级已保存，下次播放或下载立即使用。": "Source priority saved. It takes effect for the next playback or download."
+  "取源优先级已保存，下次播放或下载立即使用。": "Source priority saved. It takes effect for the next playback or download.",
+  "分季切换": "Season switcher",
+  "即将上线": "Coming soon",
+  "下一季尚未上线": "The next season has not been released yet",
+  "共 {0} 集": "{0} episodes"
 }

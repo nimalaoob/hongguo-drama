@@ -14,6 +14,8 @@ import { Settings, Folder, Check, Globe, X, RefreshCw, AlertCircle } from './ico
 
 
 const FORMAT_PRESETS = [
+  { label: '剧名S01E010', value: '剧名S季E集数' },
+  { label: '剧名S01E010_标题', value: '剧名S季E集数 标题' },
   { label: '剧名_第N集', value: '剧名 集数' },
   { label: '剧名_第N集_标题', value: '剧名 集数 标题' },
 ];
@@ -388,7 +390,7 @@ function SettingsPage({ active = true, preview = false, appInfo = null, wakeRegi
             value={settings.name_format || ''}
             onChange={(e) => update('name_format', e.target.value)}
           />
-          <p className="settings-hint">{t("可用变量：")}<code>{t("剧名")}</code> · <code>{t("集数")}</code>{t("（如 001）· ")}<code>{t("标题")}</code>{t("。每集保留独立集号，避免同名覆盖。")}</p>
+          <p className="settings-hint">{t("可用变量：")}<code>{t("剧名")}</code> · <code>{t("季")}</code>{t("（如 01）· ")}<code>{t("集数")}</code>{t("（如 001）· ")}<code>{t("标题")}</code>{t("。每集保留独立集号，避免同名覆盖。")}</p>
         </div>
 
         <div className="settings-group">

@@ -26,6 +26,11 @@ function HongguoDownload({ onNavigate, active = true }) {
     .find(value => typeof value === 'string' && value.trim())?.trim() || '';
   const description = seriesDescription || (publicIntro?.seriesId === seriesData?.series_id ? publicIntro?.description : '') || '';
   const [selectedVids, setSelectedVids] = useState(new Set());
+  // 分季（S1/S2/S3…）：红果 album.seasons 是唯一的权威父子关系，用它做季切换。
+  const [seasons, setSeasons] = useState(null); // { base, rows: [...] }
+  const [seasonsLoading, setSeasonsLoading] = useState(false);
+  const [switchingSeason, setSwitchingSeason] = useState('');
+  const seasonRequest = useRef(0);
   const [rangeInput, setRangeInput] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [exportKinds, setExportKinds] = useState({ danmaku: false, comments: false, reviews: false });
@@ -63,12 +68,36 @@ function HongguoDownload({ onNavigate, active = true }) {
     return () => { cancelled = true; };
   }, [seriesData, seriesDescription]);
 
-  useEffect(() => () => { resolveRequest.current++; }, []);
+  useEffect(() => () => { resolveRequest.current++; seasonRequest.current++; }, []);
   useEffect(() => { if (!active) { resolveRequest.current++; playPending.current = false; setLoading(false); pendingResolve.current = null; } }, [active]);
   useEffect(() => {
     resolveRequest.current++; pendingResolve.current = null; setLoading(false);
     setSeriesData(current => current?.series_id?.startsWith('custom:') ? null : current);
   }, [sourceRevision]);
+
+  // 当前剧的权威分季列表。切换季时 base 不变，保留旧列表避免标签闪烁。
+  const activeSeriesId = seriesData?.series_id || '';
+  useEffect(() => {
+    const version = ++seasonRequest.current;
+    setSwitchingSeason('');
+    if (!active || !activeSeriesId || typeof window.electronAPI?.seriesSeasons !== 'function') {
+      setSeasonsLoading(false);
+      return;
+    }
+    setSeasonsLoading(true);
+    Promise.resolve()
+      .then(() => window.electronAPI.seriesSeasons(activeSeriesId))
+      .then((result) => {
+        if (version !== seasonRequest.current) return;
+        const rows = result?.success && Array.isArray(result.seasons) ? result.seasons : [];
+        if (!rows.length) { setSeasons(null); return; }
+        setSeasons(current => current && current.base && current.base === result.base_title
+          ? { base: result.base_title, rows }
+          : (rows.length > 1 ? { base: result.base_title, rows } : null));
+      })
+      .catch(() => { if (version === seasonRequest.current) setSeasons(null); })
+      .finally(() => { if (version === seasonRequest.current) setSeasonsLoading(false); });
+  }, [active, activeSeriesId]);
 
   useEffect(() => {
     if (!active) return;
@@ -140,6 +169,7 @@ function HongguoDownload({ onNavigate, active = true }) {
     setErrorMsg('');
     setTab('input');
     setSeriesData(data);
+    setSeasons(null);
     clearTextExport();
     setSelectedVids(new Set(data.episodes.filter((ep) => !ep.locked).map((ep) => ep.vid)));
     setSuccessMsg(`已选中《${data.series_title}》共 ${data.total} 集，可直接播放或提交下载`);
@@ -161,6 +191,7 @@ function HongguoDownload({ onNavigate, active = true }) {
     setErrorMsg('');
     setSuccessMsg('');
     setSeriesData(null);
+    setSeasons(null);
     clearTextExport();
     setSelectedVids(new Set());
 
@@ -181,6 +212,32 @@ function HongguoDownload({ onNavigate, active = true }) {
     } finally {
       if (pendingResolve.current?.request === request) pendingResolve.current = null;
       if (request === resolveRequest.current) setLoading(false);
+    }
+  };
+
+  // 切换季：直接按该季的 series_id 拉完整分集，复用同一套选集/下载界面。
+  const switchSeason = async (row) => {
+    if (!row || row.available !== true || switchingSeason) return;
+    if (String(row.series_id) === String(seriesData?.series_id)) return;
+    const version = ++resolveRequest.current;
+    setSwitchingSeason(String(row.series_id));
+    setErrorMsg('');
+    setSuccessMsg('');
+    try {
+      const res = await window.electronAPI.searchResolve(row.series_id, { season: row.index });
+      if (version !== resolveRequest.current) return;
+      if (!res?.success || !res.data) throw new Error(res?.error || '该季剧集获取失败');
+      const data = res.data;
+      setSeriesData(data);
+      setRangeInput('');
+      clearTextExport();
+      setSelectedVids(new Set(data.episodes.filter((ep) => !ep.locked).map((ep) => ep.vid)));
+      setSuccessMsg(`已切换到《${data.series_title}》共 ${data.total} 集，可直接播放或提交下载`);
+      document.querySelector('.main-content:not([hidden])')?.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (error) {
+      if (version === resolveRequest.current) setErrorMsg(error.message || '切换季失败，请重试');
+    } finally {
+      setSwitchingSeason('');
     }
   };
 
@@ -493,6 +550,40 @@ function HongguoDownload({ onNavigate, active = true }) {
               )}
             </div>
           </div>
+
+          {seasons && seasons.rows.length > 1 && (
+            <div className="season-switch" role="tablist" aria-label={t("分季切换")}
+              aria-busy={seasonsLoading || undefined}>
+              {seasons.rows.map((row) => {
+                const current = String(row.series_id) === String(seriesData.series_id);
+                const busy = switchingSeason === String(row.series_id);
+                const label = `S${row.index}`;
+                return (
+                  <button
+                    key={row.series_id}
+                    type="button"
+                    role="tab"
+                    aria-selected={current}
+                    className={`season-tab ${current ? 'active' : ''} ${row.available ? '' : 'soon'}`}
+                    disabled={current || row.available !== true || !!switchingSeason}
+                    title={row.available
+                      ? (row.title ? `${row.title} · ${t("共 {0} 集", [String(row.episode_count || 0)])}` : label)
+                      : `${row.title || label} · ${t("即将上线")}`}
+                    onClick={() => switchSeason(row)}
+                  >
+                    <span className="season-tab-label">{label}</span>
+                    {busy && <RefreshCw size={12} className="spin" />}
+                    {row.available !== true && <span className="season-tab-note">{t("SOON")}</span>}
+                  </button>
+                );
+              })}
+              {!seasons.rows.some((row) => row.available !== true) && (
+                <button type="button" className="season-tab soon" disabled title={t("下一季尚未上线")}>
+                  <span className="season-tab-label">{t("SOON")}</span>
+                </button>
+              )}
+            </div>
+          )}
 
           <p className="settings-hint batch-quality-hint" id="batch-quality-hint">{t("新建下载任务生效；红果片源所选清晰度不可用或下载失败时，自动尝试更低清晰度，并在下载管理中提示。已有文件不自动删除或覆盖。")}</p>
 

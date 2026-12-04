@@ -32,6 +32,17 @@
   .series-cover, .series-cover-placeholder { width: 120px; height: 160px; }
   .series-meta { width: 100%; }
 }
+/* 分季切换：S1 S2 S3 … + 未上线的季显示 SOON */
+.season-switch { display: flex; flex-wrap: nowrap; gap: 6px; overflow-x: auto; padding: 2px 2px 12px; margin-bottom: 2px; scrollbar-width: thin; }
+.season-switch::-webkit-scrollbar { height: 4px; }
+.season-tab { display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto; height: 30px; padding: 0 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-elevated); color: var(--text-secondary); font-size: 13px; font-weight: 500; cursor: pointer; transition: background-color .15s, border-color .15s, color .15s; }
+.season-tab:hover:not(:disabled) { background: var(--bg-inset); color: var(--text-primary); border-color: var(--border-strong); }
+.season-tab.active { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent-text); font-weight: 600; }
+.season-tab.soon, .season-tab:disabled { color: var(--text-tertiary); background: var(--bg-inset); border-style: dashed; cursor: not-allowed; }
+.season-tab.active:disabled { cursor: default; opacity: 1; }
+.season-tab-label { font-variant-numeric: tabular-nums; }
+.season-tab-note { font-size: 10px; letter-spacing: .04em; padding: 1px 4px; border-radius: 4px; background: var(--border); color: var(--text-tertiary); }
+
 .controls-row { display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; align-items: center; margin-bottom: 20px; }
 .select-buttons, .range-filter { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .divider { height: 16px; width: 1px; margin: 0 5px; background: var(--border); }

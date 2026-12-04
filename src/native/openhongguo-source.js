@@ -304,7 +304,64 @@ function createOpenhongguoSource({
     };
   }
 
-  return { resolve, list };
+  /**
+   * 分季（S1/S2/S3…）权威列表。
+   * 红果把每一季当成独立 series，album.seasons 才是唯一可靠的父子关系来源——
+   * 靠剧名正则猜季号只能得到「同名前缀」，会漏季也会误判。
+   * 尚未上线的季没有 episode_count，据此判定为「即将上线」。
+   */
+  async function seasons(seriesId, options = {}) {
+    throwIfAborted(options.signal);
+    const sid = String(seriesId);
+    if (!/^\d{1,30}$/.test(sid)) throw Object.assign(new Error('红果剧集编号无效'), { code: 'INVALID_OPTIONS' });
+    const client = await withAbort(getClient(), options.signal);
+    const call = () => withAbort(client.seasons(sid), options.signal);
+    let album;
+    try {
+      album = await call();
+    } catch (error) {
+      throwIfAborted(options.signal);
+      if (error?.code === 'DEVICE_REJECTED' && typeof client.resetDevice === 'function') {
+        await withAbort(resetDeviceOnce(client), options.signal).catch(() => {});
+        throwIfAborted(options.signal);
+        album = await call();
+      } else {
+        throw error;
+      }
+    }
+    const rows = Array.isArray(album?.seasons) ? album.seasons : [];
+    if (!rows.length) throw Object.assign(new Error('openhongguo 未返回分季信息'), { code: 'INVALID_RESPONSE' });
+    const seen = new Set();
+    const list = rows.map((item, offset) => {
+      const seasonId = String(item?.series_id || '');
+      const index = Number(item?.index) > 0 ? Number(item.index) : offset + 1;
+      if (!/^\d{1,30}$/.test(seasonId) || seen.has(index)) return null;
+      seen.add(index);
+      const episodeCount = Number(item?.episode_count) > 0 ? Number(item.episode_count) : 0;
+      return {
+        index,
+        series_id: seasonId,
+        title: String(item?.title || '').trim(),
+        episode_count: episodeCount,
+        // 没有集数就是还没上线，界面上显示为 SOON。
+        available: episodeCount > 0,
+        cover: safeCoverUrl(item?.cover_url),
+      };
+    }).filter(Boolean).sort((a, b) => a.index - b.index);
+    if (!list.length) throw Object.assign(new Error('openhongguo 分季数据异常'), { code: 'INVALID_RESPONSE' });
+    if (!list.some(item => item.series_id === sid)) {
+      throw Object.assign(new Error('openhongguo 分季列表不含当前剧集'), { code: 'INVALID_RESPONSE' });
+    }
+    return {
+      series_id: sid,
+      base_title: String(album?.title || '').trim(),
+      season_count: Number(album?.season_count) > 0 ? Number(album.season_count) : list.length,
+      seasons: list,
+      source: 'openhongguo',
+    };
+  }
+
+  return { resolve, list, seasons };
 }
 
 const provider = createOpenhongguoSource();
@@ -317,4 +374,5 @@ module.exports = {
   createOpenhongguoSource,
   fetchEpisodeList: (...args) => provider.list(...args),
   fetchPlayUrlSingle: (...args) => provider.resolve(...args),
+  fetchSeasons: (...args) => provider.seasons(...args),
 };

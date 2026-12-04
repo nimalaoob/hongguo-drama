@@ -8,6 +8,7 @@ import { createAccountService } from '../../src/native/account-session.js';
 import { fetchDanmaku, setDeviceIdentityFile } from '../../src/native/danmaku.js';
 import { Buffer } from 'buffer/';
 import * as history from '../../src/native/watch-history.js';
+import * as seriesSeasons from '../../src/native/series-seasons.js';
 import { website, parseDetail } from '../web/public.js';
 import { prepareMedia } from './media.js';
 import contract from '../build/contract.json';
@@ -255,6 +256,10 @@ Object.assign(api, {
     const series = seriesFor(id); if (!series) throw new Error('剧集未登记');
     const result = await api.searchSeries(history.sequelKeyword(series));
     return { success:true, results:history.findSequels(series,result.results || []) };
+  }),
+  // 移动端没有 album.seasons 通道，只能靠本机档案 + 剧名正则拼出分季。
+  seriesSeasons: async id => seriesSeasons.seriesSeasons(String(id), {
+    registry: state.series || [], title: seriesFor(id)?.series_title || '',
   }),
   getPlaybackPosition: async id => clone(state.playback[id] || null),
   savePlaybackPosition: guarded(async (id, index, seconds, metadata) => {

@@ -6,7 +6,7 @@ const vm=require('node:vm');
 const source=fs.readFileSync(path.join(__dirname,'../main.js'),'utf8');
 const slice=(from,to)=>{const start=source.indexOf(from),end=source.indexOf(to,start);assert.ok(start>0&&end>start);return source.slice(start,end);};
 const naming=[
- slice('function sanitizeFolderName(', '// 按命名模板渲染文件名'),
+ slice('function sanitizeFolderName(', '// ===== 加载/保存下载任务 ====='),
  slice('function playbackQuality(', 'function onlineCacheKey('),
  slice('function compatSeriesStem(', 'function compatFileName('),
  slice('function compatFileName(', 'function compatCacheStatus('),

@@ -67,6 +67,8 @@ const store = require('./src/store');
 const watchHistory = require('./src/native/watch-history');
 const { createAccountService, safeMessage: accountSafeMessage } = require('./src/native/account-session');
 const seriesSearch = require('./src/native/series-search');
+const seriesSeasons = require('./src/native/series-seasons');
+const episodeFilename = require('./src/native/episode-filename');
 const { searchHongguo } = require('./src/native/hongguo-search');
 const { fitWindowBounds, getWindowScale, saveWindowZoom, restoreMainWindowBounds, rememberMainWindowBounds } = require('./src/native/window-layout');
 const { createEpisodePanelController } = require('./src/native/episode-panel');
@@ -250,8 +252,9 @@ let MAX_CONCURRENT_DOWNLOADS = 3;
 function getDefaultSettings() {
   return {
     root: IS_PREVIEW ? path.join(app.getPath('userData'), 'downloads') : app.getPath('downloads'),
-    // 文件命名模板：可用变量 剧名(series_title) 集数(vid_index) 标题(ep_title)
-    name_format: '剧名 集数',
+    // 文件命名模板：可用变量 剧名(series_title) 季(season) 集数(vid_index) 标题(ep_title)
+    // 默认产出「持械入宋S01E010.mp4」
+    name_format: '剧名S季E集数',
     max_concurrent: 3,
     ui_zoom: 1,
     download_quality: 'auto',
@@ -348,6 +351,27 @@ function getCurrentSettings() {
   return normalizeProxySettings({ ...merged, max_concurrent: MAX_CONCURRENT_DOWNLOADS });
 }
 
+/**
+ * 命名模板迁移。
+ * 老版本默认「剧名 集数」→「持械入宋 010.mp4」，分不出是第几季；
+ * 新默认「剧名S季E集数」→「持械入宋S01E010.mp4」。
+ * 只迁移「还停在老默认值」的用户，自己改过模板的一律不动。
+ */
+const LEGACY_NAME_FORMATS = new Map([
+  ['剧名 集数', '剧名S季E集数'],
+  ['剧名 集数 标题', '剧名S季E集数 标题'],
+]);
+function migrateNameFormat() {
+  try {
+    const saved = store.getSettings() || {};
+    const next = LEGACY_NAME_FORMATS.get(String(saved.name_format || '').trim());
+    if (!next) return;
+    store.saveSettings({ ...getCurrentSettings(), name_format: next });
+  } catch (_) {
+    // 迁移失败不影响启动；用户仍可在设置里手动改。
+  }
+}
+
 // 净化文件夹/文件名称（移除非法字符、结尾的点和空格、Windows 保留名）
 function sanitizeFolderName(name) {
   let cleaned = String(name || '')
@@ -361,28 +385,6 @@ function sanitizeFolderName(name) {
     cleaned = `_${cleaned}`.replace(/[. ]+$/g, '');
   }
   return cleaned;
-}
-
-// 按命名模板渲染文件名，返回 名称(不含扩展名) 或 null
-function renderName(format, seriesTitle, vidIndex, epTitle) {
-  const fmt = String(format || '').trim();
-  if (!fmt) return null;
-  const vars = {
-    'series_title': String(seriesTitle || '').trim(),
-    'vid_index': String(vidIndex).padStart(3, '0'),
-    'ep_title': String(epTitle || '').trim(),
-  };
-  const zhMap = {
-    '剧名': 'series_title',
-    '集数': 'vid_index',
-    '标题': 'ep_title',
-  };
-  const zhRe = /剧名|集数|标题/g;
-  let name = fmt
-    .replace(zhRe, (w) => zhMap[w] || w)
-    .replace(/([A-Za-z]+(?:_[A-Za-z]+)*)/g, (tok) => (vars[tok] !== undefined ? (vars[tok] || '') : tok));
-  name = name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/\s+/g, ' ').trim();
-  return name || null;
 }
 
 // ===== 加载/保存下载任务 =====
@@ -553,6 +555,8 @@ function upsertSeriesRegistry(data) {
       content_type: e.content_type || data.content_type || '',
       web_available: e.web_available ?? null,
       locked: e.locked === true,
+      // 季号：分季切换时由前端带入，用于「剧名S季E集数」命名与文件归属识别
+      season: Number(e.season) > 0 ? Number(e.season) : (Number(data.season) > 0 ? Number(data.season) : undefined),
     })),
     updatedAt: Date.now(),
     dismissed: false, // 用户主动移除过；再次登记时自动恢复显示
@@ -1930,11 +1934,35 @@ ipcMain.handle('find-series-sequels', async (_event, seriesId, options = {}) => 
     { localOnly: options?.localOnly === true, deadline });
 });
 
+// 分季列表：S1/S2/S3… 以及「即将上线」的季，供界面做季切换。
+ipcMain.handle('series-seasons', async (_event, seriesId) => {
+  try {
+    const sid = String(seriesId || '');
+    if (!sid) return { success: false, seasons: [], error: '缺少 series_id' };
+    const entry = seriesRegistry.find(item => String(item.series_id) === sid);
+    return await seriesSeasons.seriesSeasons(sid, {
+      registry: seriesRegistry.filter(item => !item.forgotten),
+      title: entry?.series_title || '',
+      fetchFromSource: id => hongguo.fetchSeriesSeasons(id, { deadline: Date.now() + 12000 }),
+    });
+  } catch (error) {
+    console.error('[Seasons] 分季获取失败:', error.message);
+    return { success: false, seasons: [], error: error.message };
+  }
+});
+
 // 搜索选中某部剧后，拉取完整分集并登记档案
 ipcMain.handle('search-resolve', async (event, seriesId, options = {}) => {
   try {
     if (!seriesId) return { success: false, error: '缺少 series_id' };
     const data = await hongguo.fetchEpisodeList(String(seriesId), options);
+    // 分季切换时前端会把选中季号带下来；落到每条分集上，
+    // 文件名模板才能写出 S03 而不是永远 S01。
+    const season = Number(options.season) > 0 ? Number(options.season) : 0;
+    if (season) {
+      data.season = season;
+      data.episodes = data.episodes.map(ep => ({ ...ep, season }));
+    }
     upsertSeriesRegistry(data);
     return { success: true, data };
   } catch (error) {
@@ -2484,7 +2512,7 @@ function repairTaskDestination(task) {
   if (task.nasDestination) return;
   const settings = getCurrentSettings(), info = task.hongguoInfo || {};
   task.customDir = seriesDownloadDir(settings.root || app.getPath('downloads'), info.series_id, info.series_title);
-  const filename = uniqueEpisodeFilename(settings, info.series_title, { vid_index: info.vid_index, title: info.ep_title });
+  const filename = uniqueEpisodeFilename(settings, info.series_title, { vid_index: info.vid_index, title: info.ep_title, season: info.season });
   const suffix = createHash('sha256').update(String(info.vid)).digest('hex').slice(0, 8);
   task.filename = filename.replace(/\.mp4$/, `-${suffix}.mp4`);
   task.savePath = path.join(task.customDir, task.filename);
@@ -2492,11 +2520,11 @@ function repairTaskDestination(task) {
   task.pathConflict = false;
 }
 
+// 默认「剧名S01E010」：模板里带「季」时用剥掉季号的剧名，避免出现「凡人百世书第七季S07E010」
+// 薄封装：实现在 src/native/episode-filename.js（可单测），
+// 但保留 function 声明——顶层 const 不会挂到 vm 测试沙箱的 context 上。
 function uniqueEpisodeFilename(settings, title, episode) {
-  const index = String(episode.vid_index).padStart(3, '0');
-  const format = settings.name_format || '';
-  const rendered = renderName(format, title, episode.vid_index, episode.title) || title;
-  return `${rendered}${/集数|vid_index/.test(format) ? '' : `_第${index}集`}.mp4`;
+  return episodeFilename.uniqueEpisodeFilename(settings, title, episode);
 }
 
 function episodeFilePaths(file) {
@@ -2729,7 +2757,7 @@ async function scanSeriesEpisodes(seriesId, seriesTitle, tasks, entry) {
     || mergeTasks.some(task => String(task.seriesId) !== seriesId && task.output && path.dirname(task.output) === dir));
   const registeredPaths = new Set([...downloadTasks.map(task => task.savePath), ...mergeTasks.map(task => task.output)].filter(Boolean));
   const episodeNames = new Map();
-  const formats = new Set([getCurrentSettings().name_format, '剧名 集数', '剧名 集数 标题', '剧名']);
+  const formats = new Set([getCurrentSettings().name_format, '剧名S季E集数', '剧名 集数', '剧名 集数 标题', '剧名']);
   const ambiguousTitle = sharedDirectory && (seriesRegistry.some(series => String(series.series_id) !== seriesId
       && sanitizeFolderName(series.series_title) === sanitizeFolderName(seriesTitle))
     || downloadTasks.some(task => String(task.hongguoInfo?.series_id) !== seriesId && task.savePath
@@ -2923,7 +2951,7 @@ function collectSeriesEpisodeFiles(seriesId, seriesTitle) {
   const registeredPaths = new Set([...downloadTasks.map(task => task.savePath), ...mergeTasks.map(task => task.output)].filter(Boolean));
   const episodePaths = new Set(tasks.map(task => task.savePath).filter(file => ownsEpisodeFiles(file, tasks)));
   const episodeNames = new Map();
-  const formats = new Set([getCurrentSettings().name_format, '剧名 集数', '剧名 集数 标题', '剧名']);
+  const formats = new Set([getCurrentSettings().name_format, '剧名S季E集数', '剧名 集数', '剧名 集数 标题', '剧名']);
   const entry = seriesRegistry.find(series => String(series.series_id) === sid);
   // 同名档案共用目录时，文件名无法证明归属，只信明确任务记录。
   const ambiguousTitle = sharedDirectory && (seriesRegistry.some(series => String(series.series_id) !== sid && sanitizeFolderName(series.series_title) === sanitizeFolderName(seriesTitle))
@@ -4458,7 +4486,10 @@ async function enqueueEpisodes({ seriesId, seriesTitle, episodes, cover, quality
   const previousQueue = downloadQueue.slice();
   for (const ep of episodes) {
     const epIndexStr = String(ep.vid_index).padStart(3, '0');
-    const filename = nasDestination ? nasEpisodeFilename(nasDestination, ep) : uniqueEpisodeFilename(settings, cleanSeriesTitle, ep);
+    // 命名用原始 seriesTitle（不 sanitize）：季号要从「凡人百世书第七季」里解析出来，
+    // 传 cleanSeriesTitle 的话季后缀早被洗掉了，会永远写 S01。
+    // 目录名仍用 cleanSeriesTitle，保持下载目录稳定。
+    const filename = nasDestination ? nasEpisodeFilename(nasDestination, ep) : uniqueEpisodeFilename(settings, seriesTitle, ep);
     const finalPath = path.join(downloadDir, filename);
 
     // 已有同一集在队列/已完成，避免重复建任务
@@ -4471,6 +4502,7 @@ async function enqueueEpisodes({ seriesId, seriesTitle, episodes, cover, quality
         dup.hongguoInfo.content_type = ep.content_type || '';
         dup.hongguoInfo.web_available = ep.web_available ?? null;
         dup.hongguoInfo.web_accessible_episodes = publicEpisodeLimit;
+        if (Number(ep.season) > 0) dup.hongguoInfo.season = Number(ep.season);
       }
       if (!nasDestination) dup.metadataWarning = metadataWarning;
       if (!nasDestination && !dup.nasDestination && !dup.directoryIdentity && typeof dup.savePath === 'string' && fs.existsSync(path.dirname(dup.savePath)))
@@ -4533,6 +4565,7 @@ async function enqueueEpisodes({ seriesId, seriesTitle, episodes, cover, quality
         series_title: cleanSeriesTitle,
         vid_index: ep.vid_index,
         ep_title: ep.title,
+        season: Number(ep.season) > 0 ? Number(ep.season) : undefined,
         content_type: ep.content_type || '',
         web_available: ep.web_available ?? null,
         web_accessible_episodes: publicEpisodeLimit,
@@ -5800,6 +5833,7 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
     registerLocalProtocol();
     const settings = getCurrentSettings();
     playbackSourceOrder.setSourceOrder(settings.playback_source_order);
+    migrateNameFormat();
 
     bossKey.start();
 

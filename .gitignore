@@ -108,3 +108,8 @@ backups/
 /public/software
 
 /.superpowers/
+
+# fork 签名私钥（绝不入库）
+fork-signing-keys/
+source-packs/keys/
+*.pem

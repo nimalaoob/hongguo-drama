@@ -1530,7 +1530,20 @@ function decryptMp4File(srcPath, dstPath, key) {
   fs.writeFileSync(dstPath, finalBuf);
 }
 
+/**
+ * 取某部剧的全部分季（S1/S2/S3…）。
+ * 只有红果有权威分季接口；其它来源返回 null，由调用方退回本机档案兜底。
+ */
+async function fetchSeriesSeasons(seriesId, options = {}) {
+  const id = String(seriesId || '');
+  if (!/^\d{6,30}$/.test(id)) return null;
+  const source = require('./openhongguo-source');
+  if (typeof source?.fetchSeasons !== 'function') return null;
+  return source.fetchSeasons(id, options);
+}
+
 module.exports = {
+  fetchSeriesSeasons,
   resolveSeriesId,
   fetchEpisodeList,
   fetchEpisodeListFromWeb,
