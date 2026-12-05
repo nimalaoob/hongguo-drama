@@ -1,5 +1,11 @@
-<!-- 8.5 official release; historical credits retained. -->
+<!-- 8.6 fork release; historical credits retained. -->
 # 贡献者与问题反馈致谢
+
+## 8.6 本地剧库（2026-12-04）
+
+- **本地剧库页面**：由 WorkBuddy 在 fork 上实现（`5517b22`），含海报卡片墙、分季切换、缺集提示、批量补下载与本地内嵌播放。
+- **分季与文件名**：由 WorkBuddy 实现（`d95c5e3`），季号改以接口分季表为准，文件名支持 `剧名S季E集数`。
+- 上游 `jackotom/hongguo-drama` 的全部历史贡献保留于下方各版本记录。
 
 ## 8.5 社区反馈与方案致谢（2026-11-27）
 

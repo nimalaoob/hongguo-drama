@@ -12,7 +12,11 @@
 - macOS 完成本机构建、签名、公证、装订后，及时上传最终 DMG、更新 ZIP 和 `latest-mac.yml`，可以早于 Windows/Linux 完成。
 - Draft 允许陆续补传；只有四平台附件、必要源码、更新清单和总 SHA256 全部齐备、远端摘要与匿名入口核对通过后，才能一次公开并更新 Latest。禁止先公开部分平台。
 
-# 8.5 最新正式发行
+# 8.6 fork 发行（2026-12-04，部分）
+
+8.6 于 2026-12-04 由本仓库（`nimalaoob/hongguo-drama`）发布，内部 `8.6.0`、桌面构建 `8.6.1`，运行代码 `aa579bf1d7d117421d31c4d5d2f08c53ce8dbcd3`，标签 `v8.6.0`，Release ID `469361878`。新增本地剧库、分季切换、`剧名S季E集数` 命名并完成去上游化。**仅上传 Windows x64 三个附件，macOS/Linux/源码/SHA256 缺失，未达四平台门禁，不得设 Latest。** 详见[8.6记录](release-8.6.md)。
+
+# 8.5 最新正式发行（上游）
 
 8.5 已于 2026-11-27 02:13（Asia/Shanghai）正式公开并设 Latest，内部 `8.5.0`、桌面构建 `8.5.1`，运行代码冻结 `d71d6472056969493a2aedff05d5e8662369efbe`，Release ID `459717507`。修复官网剧集页 `vid_list` 仅剩 3 集且改为混淆 `v1_...` ID 导致的缺集与公开兜底失效（#217），新增 `openhongguo` 优先与签名 App `video_detail/v1` 双路全集读取及 `v1_...` 公开兜底映射；修复双栈 Fake-IP（#215）与兼容模式反复自动转码循环（#216）。macOS 本机签名公证装订，Windows/Linux 由 Actions（`#45870333591` / `#45870339174`）构建验收并由 `#45872258685` 直传 Draft，23 份附件远端摘要与匿名入口通过。详见[8.5记录](release-8.5.md)。
 
@@ -229,7 +233,7 @@ Ubuntu 24.04 安装 gcc-mingw-w64-x86-64、make、pkg-config 后运行 `bash scr
 
 ## 应用内更新发行门槛
 
-- 固定公开源为 `jackotom/hongguo-drama` GitHub Releases；客户端包不得包含发布令牌。
+- 固定公开源为 `nimalaoob/hongguo-drama` GitHub Releases（v8.6 起；v8.5 及以前为 `jackotom/hongguo-drama`）；客户端包不得包含发布令牌。
 - Mac 两种架构使用同一份 `latest-mac.yml`，`files` 中分别列出含 `arm64`、`x64` 的 ASCII ZIP 文件名、最终文件 SHA512（base64）及大小。
 - 构建产生的 ZIP 只作中间产物。正式更新 ZIP 必须从已完成 Developer ID 签名、Apple 公证与装订的最终 App 重新压缩，然后重算清单摘要；禁止沿用签名前的 ZIP、blockmap 或摘要。DMG 同样完成签名、公证、装订。
 - Windows `latest.yml` 仅指向同名 NSIS 安装包，保留 builder 生成的 SHA512、大小和 blockmap；复制上传不得再改名。安装版与便携版共享同一版本和数据格式。

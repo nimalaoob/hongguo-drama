@@ -1,10 +1,11 @@
-> [!IMPORTANT]
-> **📢 暂停更新公告 / Maintenance Paused**
+> [!NOTE]
+> **📌 本项目是上游的延续分支 / Continued Fork**
 >
-> 本项目（`hongguo-drama`）自 **v8.5** 起暂停更新与维护，归期未定——维护者暂别键盘，携女友远赴新加坡度假去啦 🇸🇬🌴。
-> 现版本可继续正常使用，代码遵循 GPL-3.0 协议完全开源，欢迎社区自由 Fork 延续。详情请参阅 👉 [完整多语公告 (#222)](https://github.com/jackotom/hongguo-drama/issues/222)。
+> 上游 [`jackotom/hongguo-drama`](https://github.com/jackotom/hongguo-drama) 已于 2026-11-27 发布暂停维护公告，v8.5 为上游最后一个版本。
+> 本仓库 [`nimalaoob/hongguo-drama`](https://github.com/nimalaoob/hongguo-drama) 在其基础上继续开发，**v8.6 起由本仓库维护**，代码同样遵循 GPL-3.0 完全开源。
+> 上游的暂停公告与致谢原文保留在 [上游 Issues (#222)](https://github.com/jackotom/hongguo-drama/issues/222)。
 >
-> *Development is temporarily paused as the maintainer heads to Singapore with his girlfriend. Return date TBD. v8.5 remains available under GPL-3.0.*
+> *Upstream paused development at v8.5. This fork continues from there under the same GPL-3.0 licence; v8.6 onwards is maintained here.*
 
 <p align="center">
   <img src="build/icon.png" alt="红果短剧桌面版图标" width="112" height="112">
@@ -15,7 +16,7 @@
 <p align="center">发现好剧，接着上次看。搜索、播放、下载、追剧与合并导出，在一个桌面应用里完成。</p>
 
 <p align="center">
-  <a href="https://github.com/jackotom/hongguo-drama/releases/latest"><img alt="最新公开版本" src="https://img.shields.io/github/v/release/jackotom/hongguo-drama?style=flat-square"></a>
+  <a href="https://github.com/nimalaoob/hongguo-drama/releases/latest"><img alt="最新公开版本" src="https://img.shields.io/github/v/release/nimalaoob/hongguo-drama?style=flat-square"></a>
   <img alt="macOS 13 或更新版本" src="https://img.shields.io/badge/macOS-13%2B-555555?style=flat-square">
   <img alt="Apple 芯片 Mac、Intel Mac、Windows x64 与 Linux x64" src="https://img.shields.io/badge/platforms-Mac_arm64_%2F_x64_%C2%B7_Windows_x64_%C2%B7_Linux_x64-55746b?style=flat-square">
   <a href="LICENSE"><img alt="GPL-3.0 许可证" src="https://img.shields.io/badge/license-GPL--3.0-555555?style=flat-square"></a>
@@ -27,23 +28,29 @@
   <a href="#界面与演示">界面与演示</a> ·
   <a href="#常见问题">常见问题</a> ·
   <a href="#贡献者">贡献与致谢</a> ·
-  <a href="https://github.com/jackotom/hongguo-drama/issues">反馈问题</a>
+  <a href="https://github.com/nimalaoob/hongguo-drama/issues">反馈问题</a>
 </p>
 
 ## 下载与安装
 
-**当前正式版：8.5**（内部`8.5.0`，桌面构建`8.5.1`）。
+**当前版本：8.6**（内部 `8.6.0`，桌面构建 `8.6.1`）。
 
-8.5 修复官网剧集页 `vid_list` 缩水与混淆 `v1_...` ID 导致的缺集与公开兜底失效（#217），分集读取升级为 `openhongguo → 签名 App video_detail/v1 → 官网 → 旧 preload` 四路链路并支持 `v1_...` 公开兜底映射；修复双栈代理/VPN Fake-IP（`fc00::/18`、`::ffff:198.18.0.0/111`）触发的安全校验误判（#215）；修复兼容模式跨画质反复自动转码循环并补齐转码产物 H.264 校验（#216）。实际状态与验收回执见[8.5记录](docs/release-8.5.md)。
+> ⚠️ **本版目前只提供 Windows x64 产物。**
+> macOS 与 Linux 需要单独在对应平台上构建，本仓库尚未发布这两个平台的 8.6 附件；
+> 需要其他平台请继续使用上游 [v8.5 发行页](https://github.com/jackotom/hongguo-drama/releases/tag/v8.5)，或按[从源码构建 Mac 版](#从源码构建-mac-版) / [从源码构建 Windows 版](#从源码构建-windows-版) 自行构建。
 
-| 平台 | 8.5 正式附件 | 验收状态 |
+8.6 新增**本地剧库**页面：把已下载到本机的短剧做成海报卡片墙，按季切换、显示已下载/总集数、缺集提示，可直接补下载缺失集数并在应用内播放。
+
+| 平台 | 8.6 附件（文件名见右） | 状态 |
 |---|---|---|
-| Apple芯片Mac，macOS 13+ | [DMG](https://github.com/jackotom/hongguo-drama/releases/download/v8.5/Hongguo-8.5-mac-arm64.dmg) | 签名、公证装订、Gatekeeper 与普通启动通过 |
-| Intel Mac，macOS 13+ | [DMG](https://github.com/jackotom/hongguo-drama/releases/download/v8.5/Hongguo-8.5-mac-x64.dmg) | Rosetta 普通启动与公证通过；实体 Intel 未验 |
-| Windows x64 | [安装版](https://github.com/jackotom/hongguo-drama/releases/download/v8.5/hongguo-downloader-8.5-win-x64-setup.exe) · [便携EXE](https://github.com/jackotom/hongguo-drama/releases/download/v8.5/hongguo-downloader-8.5-win-x64.exe) · [便携ZIP](https://github.com/jackotom/hongguo-drama/releases/download/v8.5/hongguo-downloader-8.5-win-x64.zip) | 云端构建与最终 SDK 队列、播放、安装升级验收；EXE 未签名 |
-| Linux x64 | [AppImage](https://github.com/jackotom/hongguo-drama/releases/download/v8.5/hongguo-downloader-8.5-linux-x64.AppImage) | 云端最终 AppImage 两集真实静音播放通过 |
+| Windows x64 | [发行页下载](https://github.com/nimalaoob/hongguo-drama/releases/tag/v8.6.0)<br>`hongguo-downloader-8.6.0-win-x64-setup.exe`（安装版）<br>`hongguo-downloader-8.6.0-win-x64-portable.exe`（便携版） | 已上传；EXE 未签名 |
+| macOS arm64 / x64 | — | **未发布**，需在 macOS 上构建 |
+| Linux x64 | — | **未发布**，`npm run build:linux` |
 
-[8.5发行页](https://github.com/jackotom/hongguo-drama/releases/tag/v8.5) · [SHA256](https://github.com/jackotom/hongguo-drama/releases/download/v8.5/SHA256SUMS.txt) · [精确源码](https://github.com/jackotom/hongguo-drama/releases/download/v8.5/hongguo-drama-8.5-source.zip)。上游部分片源仍可能限流、404、仅预览、空响应或 CDN 超时，不保证所有内容永久可播。
+> 注：v8.6.0 已发布的附件名带三段版本号（`8.6.0`）；自下一次构建起，产物名统一为两段式 `8.6`
+> （`hongguo-downloader-8.6-win-x64-setup.exe`），与 `v8.5.0` 及发行流水线的命名约定一致。
+
+[8.6发行页](https://github.com/nimalaoob/hongguo-drama/releases/tag/v8.6.0)。上游部分片源仍可能限流、404、仅预览、空响应或 CDN 超时，不保证所有内容永久可播。
 
 **Android手机APK／Android TV版：** 请前往 [N3urda/hongguoTV](https://github.com/N3urda/hongguoTV) 下载。该项目独立维护；版本、兼容性与测试状态以该项目发布页为准，不计入本项目的四平台附件或验收。
 
@@ -253,7 +260,7 @@ https://github.com/user-attachments/assets/b95f4f60-b57c-495f-a30e-62ac2b0bda11
 
 ### 如何反馈问题？
 
-到 [Issues](https://github.com/jackotom/hongguo-drama/issues) 提供应用版本、操作系统与芯片类型、来源、复现步骤和错误提示。截图与日志请移除账号信息、Cookie、代理凭据及个人文件路径。
+到 [Issues](https://github.com/nimalaoob/hongguo-drama/issues) 提供应用版本、操作系统与芯片类型、来源、复现步骤和错误提示。截图与日志请移除账号信息、Cookie、代理凭据及个人文件路径。
 
 ## 从源码构建 Mac 版
 
@@ -263,7 +270,7 @@ https://github.com/user-attachments/assets/b95f4f60-b57c-495f-a30e-62ac2b0bda11
 应用使用 **Electron + React + Node.js**。构建需要 Node.js **22.12 或更新版本**、npm、Apple Command Line Tools、`pkg-config`，以及可用的 `make`、`git`、`curl`。构建脚本不会自动安装这些系统依赖。
 
 ```sh
-git clone https://github.com/jackotom/hongguo-drama.git
+git clone https://github.com/nimalaoob/hongguo-drama.git
 cd hongguo-drama
 npm ci
 npm run build:mac
@@ -284,7 +291,7 @@ npm run build:mac
 
 Mac 包内置的 FFmpeg / FFprobe 基于 **FFmpeg 9.0.2** 与 **x264 `b35605ace3ddf7c1a5d67a2eb553f034aef41d55`** 的未修改源码编译。此构建为 **GPLv3-or-later**，仅静态链接 x264，保留 VideoToolbox，未启用 `nonfree`；动态依赖仅为 macOS 系统库，不依赖使用者的 Homebrew 环境。
 
-[各版本的 Release](https://github.com/jackotom/hongguo-drama/releases) 附有**应用源码 ZIP**以及独立的 **FFmpeg/x264 完整对应源码包**，后者包含准确源码归档、构建脚本、清单与许可文本。请按需要的应用版本与平台选择对应附件。只下载 GitHub 自动生成的项目源码归档，不能代替这一媒体工具对应源码包。
+[各版本的 Release](https://github.com/nimalaoob/hongguo-drama/releases) 附有**应用源码 ZIP**以及独立的 **FFmpeg/x264 完整对应源码包**，后者包含准确源码归档、构建脚本、清单与许可文本。请按需要的应用版本与平台选择对应附件。只下载 GitHub 自动生成的项目源码归档，不能代替这一媒体工具对应源码包。
 
 - [FFmpeg 来源、源码校验值与构建说明](build/ffmpeg/MACOS-NOTICE.txt)
 - [准确版本与构建配置](build/ffmpeg/MACOS-VERSIONS.txt)

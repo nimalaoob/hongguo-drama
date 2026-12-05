@@ -1,5 +1,12 @@
 # 红果短剧项目规则
 
+## 接管与 Fork 事实（2026-12-05）
+
+- 仓库已由 `nimalaoob/hongguo-drama` 接管继续开发；上游 `jackotom/hongguo-drama` 自 v8.5 起暂停维护。
+- 代码已全部入库：`origin/main` = `aa579bf1d7d117421d31c4d5d2f08c53ce8dbcd3`，与本地 HEAD 一致。
+- **v8.6.0 不是合格的公开发行**：只上传了 Windows 三个附件（setup / portable / latest.yml），缺少 macOS arm64/x64、Linux AppImage、应用源码、FFmpeg 对应源码与 SHA256SUMS，附件总数 3/23。**不得设 Latest、不得对外宣称四平台发行**。详见 `docs/release-8.6.md`。
+- 产物命名统一为**两段式公开发行号**（`8.6`）：`hongguo-downloader-8.6-win-x64-setup.exe`。已发布的 v8.6.0 附件名带三段（`8.6.0`），属历史遗留，下次构建起收敛。
+
 ## 8.5 正式发行（2026-11-27）
 
 - 从公开 8.4 增加 0.1 至 8.5，内部 `8.5.0`、桌面构建 `8.5.1`，运行代码冻结 `d71d6472056969493a2aedff05d5e8662369efbe`，标签 `v8.5`，Release ID `459717507`；2026-11-27 02:13（Asia/Shanghai）正式公开并设 Latest。修复 #217（`openhongguo` + 签名 App `video_detail/v1` 全集读取与 `v1_...` 官网公开兜底）、#215（双栈 Fake-IP `fc00::/18` DoH 回退）与 #216（兼容模式产物校验及防循环熔断）。23 份附件远端摘要与匿名入口已核对通过（详见 `docs/release-8.5.md`）。

@@ -1,0 +1,15 @@
+{
+  "publicVersion": "8.6",
+  "internalVersion": "8.6.0",
+  "desktopBuild": "8.6.1",
+  "platforms": [
+    "macOS arm64",
+    "macOS x64",
+    "Windows x64",
+    "Linux x64 AppImage"
+  ],
+  "status": "workbuddy-partial",
+  "frozenSha": "aa579bf1d7d117421d31c4d5d2f08c53ce8dbcd3",
+  "releaseId": 469361878,
+  "note": "WorkBuddy 只上传了 Windows 三个附件；macOS/Linux/源码/SHA256 缺失，未达仓库四平台发行门禁。"
+}
