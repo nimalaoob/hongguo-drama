@@ -11,8 +11,8 @@ const MIRRORS = Object.freeze([
   DEFAULT_URL,
   'https://cdn.jsdelivr.net/gh/nimalaoob/hongguo-drama@main/source-packs/hongguo-playback.pack.json',
   'https://fastly.jsdelivr.net/gh/nimalaoob/hongguo-drama@main/source-packs/hongguo-playback.pack.json',
-  // 上游作为最后兜底：片源包由上游密钥签名，若上游继续更新，fork 仍能取到
-  'https://raw.githubusercontent.com/jackotom/hongguo-drama/main/source-packs/hongguo-playback.pack.json',
+  // 不再回退到上游仓库：2026-12-05 轮换签名密钥后，上游包用的是另一把私钥，
+  // 同一 keyId 但公钥不同，必然验签失败，只会白白多一次超时。
 ]);
 const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const MAX_PACK_BYTES = 256 * 1024;
