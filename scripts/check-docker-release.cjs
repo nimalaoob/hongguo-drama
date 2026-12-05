@@ -41,11 +41,17 @@ async function main() {
   const page = await request('/', {}, false);
   assert.equal(page.status, 200);
   assert.match(page.headers.get('content-security-policy') || '', /default-src/);
-  // Upstream blocks datacentre egress, so the live media run is opt-out and always recorded as skipped, never as passed.
-  const skipLive = process.env.HONGGUO_SKIP_LIVE === '1';
+  // Upstream throttles datacentre egress: the same source resolves episodes fine from a home IP but returns
+  // HTTP 200 with a 0-byte body from GitHub Actions. Skip the live media run on hosted runners and record it as
+  // skipped (never as passed); the real media check belongs on the target NAS, where the egress IP is allowed.
+  const hostedRunner = process.env.GITHUB_ACTIONS === 'true';
+  const skipLive = process.env.HONGGUO_SKIP_LIVE === '1' || (hostedRunner && process.env.HONGGUO_FORCE_LIVE !== '1');
   if (skipLive) {
     fs.writeFileSync(path.join(output, 'live-check.log'), JSON.stringify({
-      skipped: true, reason: 'HONGGUO_SKIP_LIVE=1; run this acceptance on the target host instead',
+      skipped: true,
+      reason: hostedRunner
+        ? 'Hosted CI egress is throttled by the upstream source; run the live media check on the target host'
+        : 'HONGGUO_SKIP_LIVE=1',
     }, null, 2) + '\n');
   } else {
     const child = spawn(process.execPath, ['server/live-check.cjs'], {
