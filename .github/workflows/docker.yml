@@ -11,6 +11,12 @@ on:
         description: Build and archive only; skip all functional, media, unit and platform acceptance checks
         type: boolean
         default: false
+      push:
+        description: Push the verified image to Docker Hub
+        type: boolean
+        default: true
+  push:
+    tags: ['v*']
 permissions:
   contents: read
 jobs:
@@ -71,14 +77,50 @@ jobs:
       - name: Run Docker functional acceptance
         if: ${{ !inputs.build_only }}
         run: node scripts/check-docker-release.cjs
+      - name: Log in to Docker Hub
+        if: ${{ !inputs.build_only && (github.event_name == 'push' || inputs.push == true) }}
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Push to Docker Hub
+        if: ${{ !inputs.build_only && (github.event_name == 'push' || inputs.push == true) }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          public_version=$(node -p "require('./package.json').version.replace(/\.0$/, '')")
+          repo="${{ secrets.DOCKERHUB_USERNAME }}/hongguo-drama"
+          docker tag "hongguo-drama:$public_version" "$repo:$public_version"
+          docker tag "hongguo-drama:$public_version" "$repo:$version"
+          docker tag "hongguo-drama:$public_version" "$repo:latest"
+          docker push "$repo:$public_version"
+          docker push "$repo:$version"
+          docker push "$repo:latest"
+          # 群晖只认 manifest 里的 digest；把实际推送结果记下来，方便核对。
+          echo "$repo:$version  $(docker inspect --format='{{index .RepoDigests 0}}' "$repo:$version")" | tee dockerhub-push.txt
+      - name: Verify the published image is pullable anonymously
+        if: ${{ !inputs.build_only && (github.event_name == 'push' || inputs.push == true) }}
+        run: |
+          version=$(node -p "require('./package.json').version.replace(/\.0$/, '')")
+          repo="${{ secrets.DOCKERHUB_USERNAME }}/hongguo-drama"
+          docker logout
+          docker rmi "$repo:$version" || true
+          docker pull "$repo:$version"
+          docker image inspect "$repo:$version" --format '{{.Os}}/{{.Architecture}} {{index .Config.Labels "org.opencontainers.image.version"}}'
+      - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.build_only && (github.event_name == 'push' || inputs.push == true) }}
+        with:
+          name: dockerhub-push
+          path: dockerhub-push.txt
       - name: Save the image and corresponding media sources
         run: |
           mkdir -p dist/docker
           version=$(node -p "require('./package.json').version.replace(/\.0$/, '')")
           docker save "hongguo-drama:$version" | gzip > "dist/docker/hongguo-drama-$version-docker-amd64.tar.gz"
           cp "$RUNNER_TEMP/linux-media/ffmpeg/artifacts/"*source.tar.gz "$RUNNER_TEMP/linux-media/librempeg/artifacts/"*source.tar.gz dist/docker/
-          sed "s|^    image: hongguo-drama:.*|    image: hongguo-drama:$version|" compose.yaml > dist/docker/compose.yaml
-          grep -Fqx "    image: hongguo-drama:$version" dist/docker/compose.yaml
+          # 部署入口指向 Docker Hub；CI 本地构建的镜像名只用于验收，不写进发布用的 compose。
+          image="docker.io/${{ secrets.DOCKERHUB_USERNAME }}/hongguo-drama:$version"
+          sed "s|^    image: .*|    image: $image|" compose.yaml > dist/docker/compose.yaml
+          grep -Fqx "    image: $image" dist/docker/compose.yaml
           cp docs/docker.md dist/docker/
           git archive --format=zip --output="dist/docker/hongguo-drama-$version-docker-source.zip" HEAD
           printf '%s\n' "$GITHUB_SHA" > dist/docker/SOURCE-SHA.txt

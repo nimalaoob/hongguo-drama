@@ -1,18 +1,19 @@
-# Docker Web / API（7.5）
+# Docker Web / API（8.7）
 
-用于 fnOS / Linux x64 NAS：浏览器搜索红果短剧、选集批量下载到已挂载 NAS、合并同剧已下载分集。不是桌面 VNC。仅支持红果公开可用片源，不登录账号、不接入其他来源，不绕过锁定或上游拒绝。
+用于 fnOS / 群晖 / Linux x64 NAS：浏览器搜索红果短剧、选集批量下载到已挂载 NAS、合并同剧已下载分集。不是桌面 VNC。仅支持红果公开可用片源，不登录账号、不接入其他来源，不绕过锁定或上游拒绝。
 
 ## 部署
 
-7.5为当前源码／发行目标；下载与最终验证状态见[7.5记录](release-7.5.md)。镜像为linux/amd64，fnOS硬件及ARM64未验。
-
-镜像仅支持 `linux/amd64`。7.5尚未发布；以下为计划包名，待五平台统一公开后从7.5发行页下载 `hongguo-drama-7.5-docker-amd64.tar.gz` 后导入：
+镜像发布在 Docker Hub，**群晖/NAS 直接 `docker pull`，不需要下载 tar 包、不需要导入**。镜像仅支持 `linux/amd64`。
 
 ```sh
-docker load -i hongguo-drama-7.5-docker-amd64.tar.gz
+# 拉取（替换成实际仓库名）
+docker pull nimalaoob/hongguo-drama:8.7
 ```
 
-使用仓库 `compose.yaml`。先选择已挂载的 NAS 目录和独立任务目录，确认运行用户对二者具有读写权限。默认 UID/GID 为 `1000:1000`，可通过 `PUID`、`PGID` 指定已有 NAS 用户。不要使用 root 规避权限问题。
+标签规则：`8.7`（小版本）、`8.7.0`（完整版本）、`latest` 三个标签指向同一镜像。建议固定用 `8.7` 这类小版本号，不要用 `latest`，避免上游更新时被意外换掉。
+
+用仓库 `compose.yaml` 起容器（`image` 已指向 Docker Hub）。先选择已挂载的 NAS 目录和独立任务目录，确认运行用户对二者具有读写权限。默认 UID/GID 为 `1000:1000`，可通过 `PUID`、`PGID` 指定已有 NAS 用户。不要使用 root 规避权限问题。
 
 在 compose 同目录新建 `.env`（仅本机保留、权限设为 `600`）：
 
@@ -26,11 +27,12 @@ PGID=1000
 # 默认只监听本机。局域网直连时改成 NAS 的局域网 IP
 BIND_ADDRESS=127.0.0.1
 PORT=3000
+# 可选：覆盖镜像地址，固定到某个版本
+# HONGGUO_IMAGE=docker.io/nimalaoob/hongguo-drama:8.7
 ```
 
 ```sh
-docker compose up -d --no-build
-docker compose logs --tail=30
+docker compose up -d
 ```
 
 浏览器打开 NAS 的对应地址，输入令牌后进入。令牌仅保存在当前页面内存，刷新需重新输入。Web 和 API 使用同一 Bearer 验证。不要把令牌放进 URL。HTTP 只适用于可信局域网；跨网络访问需自行设置 HTTPS 反向代理，代理保留原 Host，并限制访问范围。服务不自动配置公网映射。
@@ -43,7 +45,7 @@ docker compose logs --tail=30
 - 取源、签名、解密、ByteVC2 转换及合并计划复用桌面模块。Linux ByteVC2 使用独立 Librempeg 软件解码/编码组件，不宣称 Mac 硬件编码提速。
 - 单集输入与 ByteVC2 转换输出上限 1 GiB。下载校验长度、视频轨、尺寸以及前 3 秒解码；有可信源时长时另校验完整时长。合并校验总时长和解码后才发布文件。
 - 只允许剧集 ID、服务端目录中的分集 ID 和任务 ID；不接收任意媒体 URL、下载路径或自定义来源。媒体仅允许官方 HTTPS CDN，逐跳检查域名与公网 DNS；默认不使用环境代理，避免代理绕过媒体地址边界。
-- 文件保存在 `/downloads/剧名_剧集ID/`，以集号与任务 UUID 命名。相同剧集、分集与画质的排队、运行和完成任务重复提交会复用记录。合并保留原分集；无删除 API。
+- 文件保存在 `/downloads/剧名/Season NN/剧名_SNNENNN.mp4`（多季共用同一基础剧名目录）。相同剧集、分集与画质的排队、运行和完成任务重复提交会复用记录。合并保留原分集；无删除 API。
 - 重启后排队任务继续，原运行任务标记“中断”，需手动重试；取消先保存状态，再停止网络与子进程。明确上游拒绝会暂停后续下载，等待手动重试。
 - 崩溃时可能保留 `.download-*` 或 `.merge-*` 临时目录。先停止服务、备份任务库，再由管理员核对清理这些临时目录；不要删除已完成 MP4。
 - 任务库位于 `/data/tasks.json`，原子替换并同步落盘。损坏时拒绝启动；请备份后恢复，不会自动清空。最多保留 10,000 条任务。停止服务后备份整个 `/data` 和视频目录。
@@ -70,8 +72,8 @@ docker compose logs --tail=30
 先按 Linux 发行流程准备并核对 `build/ffmpeg/linux-x64/ffmpeg`、`ffprobe`、`librempeg` 和许可证。组件构建脚本为 `scripts/build-ffmpeg-source-linux.sh` 与 `scripts/build-librempeg-source.sh`，固定源码与对应源码归档沿用发行流程。Dockerfile 不使用发行版 FFmpeg 冒充 ByteVC2 支持。
 
 ```sh
-docker build --platform linux/amd64 -t hongguo-drama:7.5 .
-node --test server/server.test.cjs
+docker build --platform linux/amd64 -t hongguo-drama:8.7 .
+node --test server/*.test.cjs
 ```
 
 真实素材检查（只在独立测试挂载目录运行，预计数分钟，实际受网络和软件转换速度影响）：
@@ -84,7 +86,7 @@ node server/live-check.cjs
 
 从环境读取 `HONGGUO_TOKEN`；脚本随机选真实目录剧集，再搜索、随机选相邻两集、下载、合并、读取成品并计算 SHA256。全程不打开播放器或音频设备；解码检查不等于人工播放验收。回执只记录剧名、公开 ID、相对文件路径和哈希，不记录令牌、签名媒体 URL 或密钥。外部来源失败会明确失败，不以固定测试图或彩条替代。
 
-本次测试证据与正式发布状态以 `docs/release-7.5.md` 为准；本文不单独声明已发布或已完成 fnOS 实机验收。
+本次测试证据与正式发布状态以 `docs/release-7.5.md` 为准；本文不单独声明已完成 fnOS 实机验收。
 
 ## 历史后端定向证据（不代表7.3验收）
 
