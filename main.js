@@ -2509,7 +2509,10 @@ function seriesRootDir(root, seriesId, seriesTitle) {
 
 /** 某一季的实际目录：/<剧名>/Season NN/ */
 function seriesDownloadDir(root, seriesId, seriesTitle, season) {
-  return path.join(seriesRootDir(root, seriesId, seriesTitle), seasonFolderName(season));
+  // 未显式传季号时，用剧名里解析出的季（「凡人百世书第七季」→ Season 07），
+  // 不能一律默认为 01，否则从旧记录重建路径时会把 S7 的集写到 Season 01。
+  const value = Number(season) > 0 ? Number(season) : episodeFilename.seasonParts(seriesTitle).season;
+  return path.join(seriesRootDir(root, seriesId, seriesTitle), seasonFolderName(value));
 }
 
 /** 从任意任务目录回溯到剧根目录（Season NN 的上一层） */
