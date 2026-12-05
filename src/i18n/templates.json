@@ -171,5 +171,13 @@
   "本集取源失败（所选清晰度 {0}，未降级）：App：连接失败，请稍后重试。请重试或在官方 App 确认可播情况。": "Could not retrieve a source for this episode (selected quality: {0}; no downgrade): App: Connection failed. Try again later. Retry, or confirm playback in the official app.",
   "本集取源失败（所选清晰度 {0}，未降级）：App：匿名播放设备注册失败（连接失败），请检查网络，10 秒后重试。请重试或在官方 App 确认可播情况。": "Could not retrieve a source for this episode (selected quality: {0}; no downgrade): App: Anonymous playback device registration failed (Connection failed). Check your network and retry in 10 seconds. Retry, or confirm playback in the official app.",
   "本集取源失败（所选清晰度 {0}，未降级）：App：TLS 证书或握手失败，请稍后重试。请重试或在官方 App 确认可播情况。": "Could not retrieve a source for this episode (selected quality: {0}; no downgrade): App: TLS certificate verification or handshake failed. Try again later. Retry, or confirm playback in the official app.",
-  "本集取源失败（所选清晰度 {0}，未降级）：App：匿名播放设备注册失败（TLS 证书或握手失败），请检查网络，10 秒后重试。请重试或在官方 App 确认可播情况。": "Could not retrieve a source for this episode (selected quality: {0}; no downgrade): App: Anonymous playback device registration failed (TLS certificate verification or handshake failed). Check your network and retry in 10 seconds. Retry, or confirm playback in the official app."
+  "本集取源失败（所选清晰度 {0}，未降级）：App：匿名播放设备注册失败（TLS 证书或握手失败），请检查网络，10 秒后重试。请重试或在官方 App 确认可播情况。": "Could not retrieve a source for this episode (selected quality: {0}; no downgrade): App: Anonymous playback device registration failed (TLS certificate verification or handshake failed). Check your network and retry in 10 seconds. Retry, or confirm playback in the official app.",
+  "核心链路正常，另有 {0} 项提醒（不影响下载）": "Core layers are healthy, with {0} notice(s) that do not block downloads",
+  "层 {0}（{1}）有问题": "Layer {0} ({1}) has a problem",
+  "层 {0} 有问题": "Layers {0} have problems",
+  "内容密钥推导成功（AES-128，version={0}）": "Content key derived (AES-128, version {0})",
+  "搜索「{0}」没有结果，换一个搜索词再试": "No results for \"{0}\" — try another keyword",
+  "搜索「{0}」{1} 部，首部返回 {2} 集": "Searched \"{0}\": {1} dramas, first returned {2} episodes",
+  "CDN 可下载（{0}），取到 {1} 字节{2}": "CDN reachable ({0}), fetched {1} bytes{2}",
+  "检查时间 {0}　·　耗时 {1} ms": "Checked at {0} · took {1} ms"
 }

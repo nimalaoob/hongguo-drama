@@ -195,6 +195,8 @@ function createSourcePackService({
 
   return {
     status() { return publicStatus(record, active); },
+    // 只读访问当前生效的路由表，供协议自检读取（不暴露内部状态对象）
+    activePolicy() { return active?.policy ? JSON.parse(JSON.stringify(active.policy)) : null; },
     setEnabled(enabled) {
       return serialize(async () => {
         const nextRecord = { ...record, enabled: enabled !== false, error: '' };

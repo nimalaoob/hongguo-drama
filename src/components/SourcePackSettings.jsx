@@ -1,9 +1,23 @@
 import { t, useLanguage } from '../i18n';
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronDown, RefreshCw, Shield } from './icons';
+import { ChevronDown, RefreshCw, Shield, AlertCircle, Check } from './icons';
 import './SourcePackSettings.css';
 
 const DEFAULT_SOURCE_ORDER = ['openhongguo', 'sdk', 'app', 'web'];
+
+const LAYER_LABEL = { 1: '签名鉴权', 2: '接口路由', 3: '内容加密', 4: 'CDN 分发' };
+const STATUS_LABEL = { ok: '正常', warn: '注意', fail: '异常', skip: '跳过' };
+
+// 把自检结果里的中文摘要模板（如「层 {0}（{1}）有问题」）填好参数后交给 t() 翻译
+function describeSummary(protocol) {
+  if (!protocol) return '';
+  const params = protocol.summaryParams || {};
+  let text = protocol.summary || '';
+  for (const [key, value] of Object.entries(params)) {
+    text = text.split(`{${key}}`).join(String(value));
+  }
+  return t(text);
+}
 
 export default function SourcePackSettings() {
   useLanguage();
@@ -13,6 +27,9 @@ export default function SourcePackSettings() {
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [protocol, setProtocol] = useState(null);
+  const [protocolBusy, setProtocolBusy] = useState(false);
+  const [protocolError, setProtocolError] = useState('');
   const pending = useRef(false);
   const orderSaving = useRef(false);
 
@@ -53,6 +70,32 @@ export default function SourcePackSettings() {
     } finally {
       pending.current = false;
       setBusy('');
+    }
+  };
+
+  const runProtocolCheck = async () => {
+    if (protocolBusy) return;
+    setProtocolBusy(true); setProtocolError('');
+    try {
+      const result = await window.electronAPI.checkProtocolHealth?.();
+      if (!result?.success) throw new Error(result?.error || '自检失败');
+      setProtocol(result);
+    } catch (failure) {
+      setProtocolError(failure.message || '自检失败，请稍后重试');
+    } finally {
+      setProtocolBusy(false);
+    }
+  };
+
+  const runProtocolAction = async (id) => {
+    if (id === 'check-source-pack') {
+      await run('check', () => window.electronAPI.checkSourcePack(),
+        next => next.updated ? `已更新到策略第 ${next.revision} 版。` : '当前已经是最新取源策略。');
+      await runProtocolCheck();
+    } else if (id === 'rollback-source-pack') {
+      await run('rollback', () => window.electronAPI.rollbackSourcePack(),
+        next => `已回滚到策略第 ${next.revision} 版。`);
+      await runProtocolCheck();
     }
   };
 
@@ -147,5 +190,45 @@ export default function SourcePackSettings() {
     </div>
     {message && <p className="source-pack-message" role="status">{t(message)}</p>}
     {error && <p className="alert alert-error" role="alert">{t(error)}</p>}
+
+    <div className="protocol-check">
+      <div className="protocol-check-head">
+        <Shield size={15} />
+        <strong>{t('协议自检')}</strong>
+        <span>{t('红果改协议时点这里，会告诉你哪一层坏了、该找谁')}</span>
+      </div>
+      <div className="source-pack-actions" style={{ marginTop: 10 }}>
+        <button type="button" className="btn btn-outline" disabled={protocolBusy}
+          onClick={runProtocolCheck}>
+          <RefreshCw size={15} />{t(protocolBusy ? '正在自检…' : '检查能不能下载 / 播放')}
+        </button>
+      </div>
+      {protocolError && <p className="alert alert-error" role="alert">{t(protocolError)}</p>}
+      {protocol && <div className="protocol-check-result">
+        <div className={`protocol-check-summary ${protocol.inconclusive ? 'warn' : protocol.ok ? 'ok' : 'fail'}`}>
+          {protocol.ok ? <Check size={15} /> : <AlertCircle size={15} />}
+          <span>{describeSummary(protocol)}</span>
+        </div>
+        <ul className="protocol-layer-list">
+          {protocol.layers.map(item => <li key={item.layer}>
+            <span className={`protocol-layer-tag ${item.status}`}>{t(STATUS_LABEL[item.status] || item.status)}</span>
+            <div className="protocol-layer-body">
+              <strong>{`${t('层')} ${item.layer} · ${t(LAYER_LABEL[item.layer] || item.name)}`}</strong>
+              <p>{item.detail}</p>
+              {item.status === 'fail' && item.fix && <p style={{ color: 'var(--danger)' }}>{item.fix}</p>}
+            </div>
+          </li>)}
+        </ul>
+        {protocol.actions?.length > 0 && <div className="protocol-check-actions">
+          {protocol.actions.map(item => <button key={item.id} type="button" className="btn btn-outline"
+            disabled={!!busy || protocolBusy} onClick={() => runProtocolAction(item.id)}>
+            {t(item.label)}
+          </button>)}
+        </div>}
+        <p className="protocol-check-meta">
+          {`${t('检查时间')} ${new Date(protocol.checkedAt).toLocaleString()}　·　${t('耗时')} ${protocol.durationMs} ms`}
+        </p>
+      </div>}
+    </div>
   </section>;
 }

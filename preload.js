@@ -41,6 +41,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setSourcePackEnabled: enabled => ipcRenderer.invoke('set-source-pack-enabled', enabled),
   checkSourcePack: () => ipcRenderer.invoke('check-source-pack'),
   rollbackSourcePack: () => ipcRenderer.invoke('rollback-source-pack'),
+  checkProtocolHealth: () => ipcRenderer.invoke('check-protocol-health'),
   getPlaybackSourceOrder: () => ipcRenderer.invoke('get-playback-source-order'),
   setPlaybackSourceOrder: order => ipcRenderer.invoke('set-playback-source-order', order),
   onSourcePackStatus: cb => {

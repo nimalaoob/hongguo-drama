@@ -25,6 +25,8 @@ const axios = require('axios');
 const ROOT = path.join(__dirname, '..');
 const sourcePack = require('../src/native/source-pack');
 const hongguo = require('../src/native/hongguo');
+// 修复建议与应用内自检共用一份文案，避免两边说法不一致
+const { FIX } = require('../src/native/protocol-check');
 
 const C = {
   reset: '\x1b[0m', dim: '\x1b[2m', bold: '\x1b[1m',
@@ -314,9 +316,10 @@ async function main() {
       if (item.advice) line(`    ${C.cyan}${item.advice}${C.reset}`);
     }
     line('');
-    line(`  ${C.dim}层 1 坏了 → npm update openhongguo`);
-    line(`  层 2 坏了 → 改 source-packs/policy.json 后 node scripts/sign-source-pack.js`);
-    line(`  层 3 坏了 → 改本仓库解密逻辑，需重新打包${C.reset}`);
+    line(`  ${C.dim}层 1 坏了 → ${FIX[1]}${C.reset}`);
+    line(`  层 2 坏了 → ${FIX[2]}`);
+    line(`  层 3 坏了 → ${FIX[3]}${C.reset}`);
+    line(`  层 4 坏了 → ${FIX[4]}${C.reset}`);
   }
   process.exit(broken.length ? 1 : 0);
 }

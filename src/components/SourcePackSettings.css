@@ -28,5 +28,29 @@
 .source-pack-status strong { display: block; overflow-wrap: anywhere; font-size: 12px; line-height: 1.5; }
 .source-pack-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .source-pack-message { margin-top: 12px; color: var(--success); font-size: 12px; line-height: 1.7; }
+
+/* 协议自检 */
+.protocol-check { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border-muted); }
+.protocol-check-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.protocol-check-head strong { font-size: 13px; }
+.protocol-check-head span { color: var(--text-secondary); font-size: 11px; }
+.protocol-check-result { margin-top: 12px; }
+.protocol-check-summary { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 9px; font-size: 12px; font-weight: 600; line-height: 1.6; }
+.protocol-check-summary.ok { background: var(--success-bg, var(--bg-subtle)); color: var(--success); }
+.protocol-check-summary.fail { background: var(--danger-bg); color: var(--danger); }
+.protocol-check-summary.warn { background: var(--warning-bg, var(--bg-subtle)); color: var(--warning-text, var(--text-secondary)); }
+.protocol-layer-list { list-style: none; margin: 10px 0 0; padding: 0; }
+.protocol-layer-list li { display: flex; gap: 10px; padding: 9px 0; border-top: 1px solid var(--border-muted); font-size: 12px; line-height: 1.6; }
+.protocol-layer-list li:first-child { border-top: 0; }
+.protocol-layer-tag { flex: 0 0 auto; align-self: flex-start; min-width: 52px; padding: 1px 7px; border-radius: 999px; font-size: 10px; text-align: center; white-space: nowrap; }
+.protocol-layer-tag.ok { background: var(--success-bg, var(--bg-subtle)); color: var(--success); }
+.protocol-layer-tag.warn { background: var(--warning-bg, var(--bg-subtle)); color: var(--warning-text, var(--text-secondary)); }
+.protocol-layer-tag.fail { background: var(--danger-bg); color: var(--danger); }
+.protocol-layer-tag.skip { background: var(--bg-inset); color: var(--text-secondary); }
+.protocol-layer-body { min-width: 0; }
+.protocol-layer-body strong { display: block; overflow-wrap: anywhere; }
+.protocol-layer-body p { margin: 4px 0 0; color: var(--text-secondary); font-size: 11px; line-height: 1.6; overflow-wrap: anywhere; }
+.protocol-check-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.protocol-check-meta { margin-top: 10px; color: var(--text-secondary); font-size: 11px; }
 @media (max-width: 760px) { .source-pack-status { grid-template-columns: repeat(2, minmax(0, 1fr)); } .source-order-heading { align-items: flex-start; flex-direction: column; gap: 3px; } }
 @media (max-width: 640px) { .source-pack-settings { padding: 20px; } }

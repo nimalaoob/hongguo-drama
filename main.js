@@ -5713,6 +5713,25 @@ ipcMain.handle('rollback-source-pack', async () => {
   return result;
 });
 
+// ===== 协议自检：红果改协议时，一键定位是哪一层坏了 =====
+ipcMain.handle('check-protocol-health', async () => {
+  try {
+    const { runProtocolCheck } = require('./src/native/protocol-check');
+    const report = await runProtocolCheck({
+      sourcePack: {
+        status: () => appSourcePacks?.status?.() || null,
+        activePolicy: () => appSourcePacks?.activePolicy?.() || null,
+        parsePack: require('./src/native/source-pack').parsePack,
+      },
+      loadSdk: () => import('openhongguo'),
+      axios,
+    });
+    return { success: true, ...report };
+  } catch (error) {
+    return { success: false, error: String(error?.message || error).slice(0, 200) };
+  }
+});
+
 // ===== 应用内更新：固定官方源，下载和重启均由用户确认 =====
 let latestAppRelease = null;
 const appUpdateIpc = registerAppUpdateIpc({
