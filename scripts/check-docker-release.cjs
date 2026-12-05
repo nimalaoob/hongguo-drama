@@ -41,18 +41,26 @@ async function main() {
   const page = await request('/', {}, false);
   assert.equal(page.status, 200);
   assert.match(page.headers.get('content-security-policy') || '', /default-src/);
-  const child = spawn(process.execPath, ['server/live-check.cjs'], {
-    cwd: root, env: { ...process.env, HONGGUO_URL: base, HONGGUO_TOKEN: token }, stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  let liveOutput = '';
-  child.stdout.on('data', chunk => { liveOutput += chunk; });
-  child.stderr.on('data', chunk => { liveOutput += chunk; });
-  const timer = setTimeout(() => child.kill('SIGTERM'), 12 * 60 * 1000);
-  const code = await new Promise(resolve => child.once('exit', resolve));
-  clearTimeout(timer);
-  // Live verifier emits only source IDs, result metadata and safe errors, never credentials or signed URLs.
-  fs.writeFileSync(path.join(output, 'live-check.log'), liveOutput.replaceAll(token, '[redacted]'));
-  assert.equal(code, 0, 'Real search/download/merge failed; see safe live-check receipt');
+  // Upstream blocks datacentre egress, so the live media run is opt-out and always recorded as skipped, never as passed.
+  const skipLive = process.env.HONGGUO_SKIP_LIVE === '1';
+  if (skipLive) {
+    fs.writeFileSync(path.join(output, 'live-check.log'), JSON.stringify({
+      skipped: true, reason: 'HONGGUO_SKIP_LIVE=1; run this acceptance on the target host instead',
+    }, null, 2) + '\n');
+  } else {
+    const child = spawn(process.execPath, ['server/live-check.cjs'], {
+      cwd: root, env: { ...process.env, HONGGUO_URL: base, HONGGUO_TOKEN: token }, stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let liveOutput = '';
+    child.stdout.on('data', chunk => { liveOutput += chunk; });
+    child.stderr.on('data', chunk => { liveOutput += chunk; });
+    const timer = setTimeout(() => child.kill('SIGTERM'), 12 * 60 * 1000);
+    const code = await new Promise(resolve => child.once('exit', resolve));
+    clearTimeout(timer);
+    // Live verifier emits only source IDs, result metadata and safe errors, never credentials or signed URLs.
+    fs.writeFileSync(path.join(output, 'live-check.log'), liveOutput.replaceAll(token, '[redacted]'));
+    assert.equal(code, 0, 'Real search/download/merge failed; see safe live-check receipt');
+  }
   const before = await (await request('/api/tasks')).json();
   docker('restart', name);
   // Docker can assign a different ephemeral host port when restarting the container.
@@ -62,7 +70,7 @@ async function main() {
   assert.deepEqual(after, before, 'Completed task state must survive a container restart');
   const info = JSON.parse(docker('image', 'inspect', image))[0];
   const result = { passed: true, version: require('../package.json').version, sourceCommit: process.env.GITHUB_SHA,
-    execution: 'Linux x64 Docker', authentication: true, realSearchDownloadMerge: true, restartPersistence: true,
+    execution: 'Linux x64 Docker', authentication: true, realSearchDownloadMerge: !skipLive, liveMediaSkipped: skipLive, restartPersistence: true,
     imageId: info.Id, imageArchitecture: info.Architecture, imageRevision: info.Config.Labels['org.opencontainers.image.revision'] };
   assert.equal(result.imageRevision, process.env.GITHUB_SHA);
   fs.writeFileSync(path.join(output, 'docker-verification.json'), JSON.stringify(result, null, 2) + '\n');

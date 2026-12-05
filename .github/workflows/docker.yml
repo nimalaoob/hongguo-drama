@@ -11,6 +11,10 @@ on:
         description: Build and archive only; skip all functional, media, unit and platform acceptance checks
         type: boolean
         default: false
+      skip_live_check:
+        description: Skip only the live media download check (upstream blocks datacentre egress); recorded as skipped, never passed
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -70,6 +74,8 @@ jobs:
           docker build --platform linux/amd64 --label org.opencontainers.image.version="$version" --label org.opencontainers.image.revision="$GITHUB_SHA" -t "hongguo-drama:$public_version" .
       - name: Run Docker functional acceptance
         if: ${{ !inputs.build_only }}
+        env:
+          HONGGUO_SKIP_LIVE: ${{ inputs.skip_live_check && '1' || '0' }}
         run: node scripts/check-docker-release.cjs
       - name: Save the image and corresponding media sources
         run: |
