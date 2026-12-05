@@ -295,7 +295,8 @@ function nasEpisodeFilename(destination, episode) {
   if (!Number.isSafeInteger(index) || index < 1 || !Number.isSafeInteger(destination.season) || destination.season < 1 ||
       !destination.title || path.basename(destination.title) !== destination.title) throw new Error('NAS 分集信息无效');
   const season = String(destination.season).padStart(2, '0');
-  return `${destination.title} S${season}E${String(index).padStart(3, '0')}.mp4`;
+  // 与 Docker 端同名规则保持一致：剧名_S01E001.mp4，方便两边同时挂同一个媒体库。
+  return `${destination.title}_S${season}E${String(index).padStart(3, '0')}.mp4`;
 }
 
 async function episodePaths(destination, episode) {

@@ -20,6 +20,21 @@ function assertFields(value, allowed) {
 function numericId(value) { if (typeof value !== 'string' || !SERIES.test(value)) throw fail('只支持红果剧集标识'); return value; }
 function safeTitle(value) { return String(value || '未命名短剧').normalize('NFKC').replace(/[\x00-\x1f\x7f/\\:*?"<>|]/g, '_').replace(/^\.+|[. ]+$/g, '').slice(0, 60) || '未命名短剧'; }
 
+// Jellyfin/Emby 的标准剧集布局：剧名/Season 01/剧名 S01E001.mp4。
+// 单季短剧也走同一套目录，避免季多了以后两套规则并存、迁移时对不上。
+const SEASON_DIR = /^Season (\d{2,})$/;
+function seasonNumber(value) {
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed > 0 && parsed < 1000 ? parsed : 1;
+}
+function seriesFolder(title) { return safeTitle(title); }
+function seasonFolder(season) { return `Season ${String(seasonNumber(season)).padStart(2, '0')}`; }
+// 画质只在不自动时入名，避免同一集下两档互相覆盖。
+function episodeFileName(title, season, index, quality) {
+  const tag = quality && quality !== 'auto' ? ` [${String(quality).toUpperCase()}]` : '';
+  return `${safeTitle(title)}_S${String(seasonNumber(season)).padStart(2, '0')}E${String(index).padStart(3, '0')}${tag}.mp4`;
+}
+
 class Storage {
   constructor(dataRoot, downloadRoot) {
     this.dataRoot = path.resolve(dataRoot); this.root = path.resolve(downloadRoot);
@@ -63,12 +78,9 @@ class Storage {
     let entries;
     try { entries = fs.readdirSync(this.root, { withFileTypes: true }); }
     catch { throw mountChanged('下载挂载已变化，请恢复原挂载后重启服务'); }
-    for (const entry of entries) {
-      if (!entry.isDirectory() || !/_\d{1,30}$/.test(entry.name)) continue;
-      const directory = path.join(this.root, entry.name);
+    const scan = directory => {
       let children;
-      try { children = fs.readdirSync(directory, { withFileTypes: true }); }
-      catch { continue; }
+      try { children = fs.readdirSync(directory, { withFileTypes: true }); } catch { return; }
       for (const child of children) {
         if (!/^\.download-[A-Za-z0-9]{6}$/.test(child.name)) continue;
         const temporary = path.join(directory, child.name);
@@ -77,20 +89,48 @@ class Storage {
           if (stat.isDirectory() && !stat.isSymbolicLink()) fs.rmSync(temporary, { recursive: true, force: true, maxRetries: 2 });
         } catch {}
       }
+    };
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const parent = path.join(this.root, entry.name);
+      // 新布局是 剧名/Season NN，旧布局是 剧名_剧号；两种都要扫到。
+      if (SEASON_DIR.test(entry.name)) { scan(parent); continue; }
+      let nested;
+      try { nested = fs.readdirSync(parent, { withFileTypes: true }); } catch { continue; }
+      const seasons = nested.filter(child => child.isDirectory() && SEASON_DIR.test(child.name));
+      if (!seasons.length) { scan(parent); continue; }
+      for (const season of seasons) scan(path.join(parent, season.name));
     }
+  }
+  // 旧布局目录（剧名_剧号）仍要能读到，否则升级后旧任务会被当成文件丢失。
+  legacyDirectory(task) {
+    const dir = path.join(this.root, `${safeTitle(task.seriesTitle)}_${numericId(task.seriesId)}`);
+    return fs.existsSync(dir) ? dir : null;
+  }
+  ensureDirectory(dir) {
+    try { fs.mkdirSync(dir, { mode: 0o750 }); } catch (error) { if (error.code !== 'EEXIST') throw error; }
+    const stat = fs.lstatSync(dir);
+    if (!stat.isDirectory() || stat.isSymbolicLink() || fs.realpathSync(dir) !== dir) throw fail('剧集目录不可为符号链接', 409);
+    return dir;
   }
   directory(task) {
     this.checkRoot();
-    const dir = path.join(this.root, `${safeTitle(task.seriesTitle)}_${numericId(task.seriesId)}`);
-    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { mode: 0o750 });
-    const stat = fs.lstatSync(dir);
-    if (!stat.isDirectory() || stat.isSymbolicLink() || fs.realpathSync(dir) !== dir) throw fail('剧集目录不可是符号链接', 409);
-    return dir;
+    const legacy = this.legacyDirectory(task);
+    if (legacy) return this.ensureDirectory(legacy);
+    const series = this.ensureDirectory(path.join(this.root, seriesFolder(task.seriesTitle)));
+    return this.ensureDirectory(path.join(series, seasonFolder(task.season)));
   }
   artifactPath(task) {
     if (!ID.test(task.id)) throw fail('任务标识无效');
-    const name = task.type === 'merge' ? `合并_${task.id}.mp4` : `第${String(task.episodeIndex).padStart(3, '0')}集_${task.id}.mp4`;
-    return path.join(this.directory(task), name);
+    const dir = this.directory(task);
+    if (this.legacyDirectory(task)) {
+      const legacyName = task.type === 'merge' ? `合并_${task.id}.mp4` : `第${String(task.episodeIndex).padStart(3, '0')}集_${task.id}.mp4`;
+      return path.join(dir, legacyName);
+    }
+    const name = task.type === 'merge'
+      ? `${safeTitle(task.seriesTitle)}_S${String(seasonNumber(task.season)).padStart(2, '0')}_合集.mp4`
+      : episodeFileName(task.seriesTitle, task.season, task.episodeIndex, task.quality);
+    return path.join(dir, name);
   }
   output(task) {
     const file = this.artifactPath(task);
@@ -156,8 +196,8 @@ class Storage {
     return queued.length;
   }
   publicTask(task) {
-    const { id, type, seriesId, seriesTitle, episodeTitle, episodeIndex, status, progress, error, createdAt, updatedAt, quality } = task;
-    return { id, type, seriesId, seriesTitle, episodeTitle, episodeIndex, status, progress, error, createdAt, updatedAt, quality,
+    const { id, type, seriesId, seriesTitle, episodeTitle, episodeIndex, season, status, progress, error, createdAt, updatedAt, quality } = task;
+    return { id, type, seriesId, seriesTitle, episodeTitle, episodeIndex, season, status, progress, error, createdAt, updatedAt, quality,
       ...(status === 'completed' ? { file: path.relative(this.root, this.artifact(task).file) } : {}) };
   }
   save() {
@@ -180,4 +220,4 @@ class Storage {
   update(task, changes) { const old = { ...task }; Object.assign(task, changes, { updatedAt: new Date().toISOString() }); try { this.save(); } catch (error) { Object.assign(task, old); throw error; } }
   get(id) { const task = this.tasks.find(item => item.id === id); if (!task) throw fail('任务不存在', 404); return task; }
 }
-module.exports = { Storage, fail, safeError, assertFields, numericId, safeTitle };
+module.exports = { Storage, fail, safeError, assertFields, numericId, safeTitle, seasonNumber, seriesFolder, seasonFolder, episodeFileName };

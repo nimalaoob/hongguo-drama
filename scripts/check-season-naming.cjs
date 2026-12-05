@@ -13,40 +13,40 @@ async function check(name, fn) {
 
 const name = (format, title, index, epTitle, season) =>
   uniqueEpisodeFilename({ name_format: format }, title, { vid_index: index, title: epTitle, season });
-const DEFAULT = '剧名S季E集数';
+const DEFAULT = '剧名_S季E集数';
 
 (async () => {
-  await check('default template renders 剧名S01E010', () => {
-    assert.equal(name(DEFAULT, '持械入宋', 10), '持械入宋S01E010.mp4');
-    assert.equal(name(DEFAULT, '持械入宋', 1), '持械入宋S01E001.mp4');
-    assert.equal(name(DEFAULT, '持械入宋', 108), '持械入宋S01E108.mp4');
+  await check('default template renders 剧名_S01E010', () => {
+    assert.equal(name(DEFAULT, '持械入宋', 10), '持械入宋_S01E010.mp4');
+    assert.equal(name(DEFAULT, '持械入宋', 1), '持械入宋_S01E001.mp4');
+    assert.equal(name(DEFAULT, '持械入宋', 108), '持械入宋_S01E108.mp4');
   });
 
   await check('season suffix is stripped from the title, never duplicated', () => {
     assert.deepEqual(seasonParts('凡人百世书第七季'), { base: '凡人百世书', season: 7 });
     assert.deepEqual(seasonParts('凡人百世书第11季'), { base: '凡人百世书', season: 11 });
     assert.deepEqual(seasonParts('持械入宋'), { base: '持械入宋', season: 1 });
-    assert.equal(name(DEFAULT, '凡人百世书第七季', 10), '凡人百世书S07E010.mp4');
-    assert.equal(name(DEFAULT, '凡人百世书第十一季', 3), '凡人百世书S11E003.mp4');
+    assert.equal(name(DEFAULT, '凡人百世书第七季', 10), '凡人百世书_S07E010.mp4');
+    assert.equal(name(DEFAULT, '凡人百世书第十一季', 3), '凡人百世书_S11E003.mp4');
   });
 
   await check('bracketed and English season markers are handled', () => {
     assert.deepEqual(seasonParts('长风渡（第二季）'), { base: '长风渡', season: 2 });
     assert.deepEqual(seasonParts('The Wire Season 3'), { base: 'The Wire', season: 3 });
-    assert.equal(name(DEFAULT, 'The Wire Season 3', 5), 'The WireS03E005.mp4');
+    assert.equal(name(DEFAULT, 'The Wire Season 3', 5), 'The Wire_S03E005.mp4');
   });
 
   await check('explicit episode season wins over the title-derived one', () => {
     // 分季切换会把选中季的号灌进 episode.season，必须以它为准：
     // 否则点 S3 下下来的文件还是 S01。
-    assert.equal(name(DEFAULT, '持械入宋', 10, '', 3), '持械入宋S03E010.mp4');
-    assert.equal(name(DEFAULT, '凡人百世书第七季', 12, '', 7), '凡人百世书S07E012.mp4');
-    assert.equal(name(DEFAULT, '持械入宋', 1, '', 11), '持械入宋S11E001.mp4');
+    assert.equal(name(DEFAULT, '持械入宋', 10, '', 3), '持械入宋_S03E010.mp4');
+    assert.equal(name(DEFAULT, '凡人百世书第七季', 12, '', 7), '凡人百世书_S07E012.mp4');
+    assert.equal(name(DEFAULT, '持械入宋', 1, '', 11), '持械入宋_S11E001.mp4');
     // 缺省/非法季号回落到剧名解析，再回落到第 1 季
-    assert.equal(name(DEFAULT, '持械入宋', 10), '持械入宋S01E010.mp4');
-    assert.equal(name(DEFAULT, '持械入宋', 10, '', 0), '持械入宋S01E010.mp4');
-    assert.equal(name(DEFAULT, '持械入宋', 10, '', NaN), '持械入宋S01E010.mp4');
-    assert.equal(name(DEFAULT, '凡人百世书第七季', 10, '', 0), '凡人百世书S07E010.mp4');
+    assert.equal(name(DEFAULT, '持械入宋', 10), '持械入宋_S01E010.mp4');
+    assert.equal(name(DEFAULT, '持械入宋', 10, '', 0), '持械入宋_S01E010.mp4');
+    assert.equal(name(DEFAULT, '持械入宋', 10, '', NaN), '持械入宋_S01E010.mp4');
+    assert.equal(name(DEFAULT, '凡人百世书第七季', 10, '', 0), '凡人百世书_S07E010.mp4');
   });
 
   await check('legacy templates keep their old output', () => {
@@ -57,18 +57,18 @@ const DEFAULT = '剧名S季E集数';
   });
 
   await check('season token is optional and English aliases still work', () => {
-    assert.equal(name('剧名S季E集数 标题', '持械入宋', 10, '入城'), '持械入宋S01E010 入城.mp4');
+    assert.equal(name('剧名_S季E集数 标题', '持械入宋', 10, '入城'), '持械入宋_S01E010 入城.mp4');
     assert.equal(name('series_title Sseason Eepisode', '持械入宋', 10), '持械入宋 Sseason Eepisode.mp4');
     assert.equal(renderName('series_title-vid_index', '持械入宋', 10), '持械入宋-010');
   });
 
   await check('titles containing template words are not re-substituted', () => {
-    assert.equal(name(DEFAULT, '我的剧名很长', 7), '我的剧名很长S01E007.mp4');
+    assert.equal(name(DEFAULT, '我的剧名很长', 7), '我的剧名很长_S01E007.mp4');
     assert.equal(name('剧名 集数', '第四季度的秘密', 7), '第四季度的秘密 007.mp4');
   });
 
   await check('illegal path characters are neutralised', () => {
-    assert.equal(name(DEFAULT, 'A/B:C*D?', 2), 'A_B_C_D_S01E002.mp4');
+    assert.equal(name(DEFAULT, 'A/B:C*D?', 2), 'A_B_C_D__S01E002.mp4');
   });
 
   await check('authoritative season list drives the switcher payload', async () => {

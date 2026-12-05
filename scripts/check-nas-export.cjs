@@ -68,11 +68,11 @@ test('NAS copies with season/episode numbering, reuses identical files and prese
 test('NAS refuses an orphan NFO that belongs to another episode', async t => {
   const root = temp(t), { destination } = await prepare(root), ep = series.episodes[0];
   const source = path.join(root, 'source.mp4'); fs.writeFileSync(source, Buffer.alloc(120000, 7));
-  const nfo = path.join(root, '示例剧-identity S02E001.nfo');
+  const nfo = path.join(root, '示例剧-identity_S02E001.nfo');
   fs.writeFileSync(nfo, `<episodedetails><uniqueid type="hongguo" default="true">${series.episodes[1].vid}</uniqueid></episodedetails>`);
   assert.equal((await nas.inspectNasEpisode(destination, ep)).status, 'conflict');
   await assert.rejects(() => nas.copyNasEpisode({ savePath: source, hongguoInfo: { ...ep, series_id: seriesId } }, destination), /身份冲突/);
-  assert.equal(fs.existsSync(path.join(root, '示例剧-identity S02E001.mp4')), false);
+  assert.equal(fs.existsSync(path.join(root, '示例剧-identity_S02E001.mp4')), false);
   assert.match(fs.readFileSync(nfo, 'utf8'), new RegExp(series.episodes[1].vid));
 });
 

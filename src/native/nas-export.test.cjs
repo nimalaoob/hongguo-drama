@@ -34,7 +34,7 @@ test('new exports keep basic TV identity, omit episode NFO and create an optiona
 
   const task = { savePath: sourceFor(root, episodes[0]), hongguoInfo: episodes[0] };
   await copyNasEpisode(task, destination);
-  assert.equal(fs.existsSync(path.join(destination.directory, '测试剧 S01E001.nfo')), false);
+  assert.equal(fs.existsSync(path.join(destination.directory, '测试剧_S01E001.nfo')), false);
   assert.equal((await inspectNasEpisode(destination, episodes[0])).status, 'existing');
 });
 
@@ -111,7 +111,7 @@ test('a foreign tvshow added while metadata is pending rejects without writing t
 test('wrong orphan NFO blocks the video and legacy matching NFO stays readable and untouched', async t => {
   const root = rootFor(t);
   const { destination } = await prepareNasExport({ root, folderName: '测试剧', series }, options);
-  const first = path.join(destination.directory, '测试剧 S01E001');
+  const first = path.join(destination.directory, '测试剧_S01E001');
   fs.writeFileSync(`${first}.nfo`, `<episodedetails><uniqueid type="hongguo" default="true">${episodes[1].vid}</uniqueid></episodedetails>`);
   assert.equal((await inspectNasEpisode(destination, episodes[0])).status, 'conflict');
   await assert.rejects(() => copyNasEpisode({ savePath: sourceFor(root, episodes[0]), hongguoInfo: episodes[0] }, destination), /身份冲突/);
@@ -130,7 +130,7 @@ test('wrong orphan NFO blocks the video and legacy matching NFO stays readable a
 test('same-path NAS completion adds index identity and concurrent copies retain every episode', async t => {
   const root = rootFor(t);
   const { destination } = await prepareNasExport({ root, folderName: '测试剧', series }, options);
-  const firstPath = path.join(destination.directory, '测试剧 S01E001.mp4');
+  const firstPath = path.join(destination.directory, '测试剧_S01E001.mp4');
   fs.writeFileSync(firstPath, Buffer.alloc(120000, 1));
   await copyNasEpisode({ savePath: firstPath, hongguoInfo: episodes[0] }, destination);
   await Promise.all(episodes.slice(1).map(episode =>
@@ -173,7 +173,7 @@ test('index writes reject JSON bytes above the read limit before touching the in
   const before = fs.readFileSync(indexPath);
   const nextIndex = largest.value.episodes.length + 1;
   const nextEpisode = { ...episodes[0], vid: 'new-video', vid_index: nextIndex };
-  const video = path.join(destination.directory, `测试剧 S01E${String(nextIndex).padStart(3, '0')}.mp4`);
+  const video = path.join(destination.directory, `测试剧_S01E${String(nextIndex).padStart(3, '0')}.mp4`);
   fs.writeFileSync(video, Buffer.alloc(120000, 1));
 
   await assert.rejects(() => copyNasEpisode({ savePath: video, hongguoInfo: nextEpisode }, destination), /索引超过 256 KiB/);

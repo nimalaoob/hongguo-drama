@@ -52,7 +52,19 @@ async function series(id) {
     seen.add(vid); return { vid, vid_index: index + 1, title: String(episode.title || '') };
   });
   if (Number(result.total) && Number(result.total) !== episodes.length) throw fail('剧集目录不完整', 502);
-  return { series_id: id, series_title: String(result.series_title || '未命名短剧'), cover: String(result.cover || ''), total: episodes.length, episodes };
+  return { series_id: id, series_title: String(result.series_title || '未命名短剧'), cover: String(result.cover || ''), total: episodes.length, episodes,
+    season: await seasonOf(id) };
+}
+// 季号只用于目录归类；查不到就按第 1 季，不能让分季信息拖垮下载。
+async function seasonOf(id) {
+  if (typeof hongguo.fetchSeriesSeasons !== 'function') return 1;
+  try {
+    const data = await hongguo.fetchSeriesSeasons(id, { deadline: Date.now() + 12000 });
+    const list = Array.isArray(data?.seasons) ? data.seasons : [];
+    const hit = list.find(item => String(item.series_id) === String(id));
+    const index = Number(hit?.index);
+    return Number.isSafeInteger(index) && index > 0 ? index : 1;
+  } catch { return 1; }
 }
 async function download(task, store, signal, update) {
   throwIfAborted(signal);

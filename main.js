@@ -253,8 +253,8 @@ function getDefaultSettings() {
   return {
     root: IS_PREVIEW ? path.join(app.getPath('userData'), 'downloads') : app.getPath('downloads'),
     // 文件命名模板：可用变量 剧名(series_title) 季(season) 集数(vid_index) 标题(ep_title)
-    // 默认产出「持械入宋S01E010.mp4」
-    name_format: '剧名S季E集数',
+    // 默认产出「持械入宋_S01E010.mp4」
+    name_format: '剧名_S季E集数',
     max_concurrent: 3,
     ui_zoom: 1,
     download_quality: 'auto',
@@ -354,12 +354,14 @@ function getCurrentSettings() {
 /**
  * 命名模板迁移。
  * 老版本默认「剧名 集数」→「持械入宋 010.mp4」，分不出是第几季；
- * 新默认「剧名S季E集数」→「持械入宋S01E010.mp4」。
- * 只迁移「还停在老默认值」的用户，自己改过模板的一律不动。
+ * 8.7 起默认「剧名_S季E集数」→「持械入宋_S01E010.mp4」，与 NAS/Docker 同一套规则。
+ * 只迁移「还停在旧默认值」的用户，自己改过模板的一律不动。
  */
 const LEGACY_NAME_FORMATS = new Map([
-  ['剧名 集数', '剧名S季E集数'],
-  ['剧名 集数 标题', '剧名S季E集数 标题'],
+  ['剧名 集数', '剧名_S季E集数'],
+  ['剧名 集数 标题', '剧名_S季E集数 标题'],
+  ['剧名S季E集数', '剧名_S季E集数'],
+  ['剧名S季E集数 标题', '剧名_S季E集数 标题'],
 ]);
 function migrateNameFormat() {
   try {
