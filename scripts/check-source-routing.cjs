@@ -44,15 +44,27 @@ const checks = [
     for (const value of ['https://hongguoduanju.com.evil.test/', 'http://hongguoduanju.com/', 'https://user@hongguoduanju.com/', 'javascript:alert(1)']) assert.throws(() => context.sourcePageUrl(value));
   }],
   ['different sources and same-title Xifan series use different folders', () => {
-    const context = { path, createHash, sanitizeFolderName: value => value };
+    // 这三个函数互相依赖，一起抽到沙箱里
+    const context = { path, createHash, sanitizeFolderName: value => value, seriesRegistry: [],
+      THIRD_PARTY_PLATFORM: [['dramabox:', 'DramaBox'], ['reelshort:', 'ReelShort'], ['hema:', '河马短剧'], ['xifan:', '西饭短剧']],
+      episodeFilename: { seasonParts: title => ({ base: String(title || '').replace(/第[一二三四五六七八九十\d]+季$/, '').trim(), season: 1 }) } };
+    vm.runInNewContext(extract('platformFolderFor'), context);
+    vm.runInNewContext(extract('seriesFolderTitle'), context);
+    vm.runInNewContext(extract('seriesRootDir'), context);
+    vm.runInNewContext(extract('seasonFolderName'), context);
     vm.runInNewContext(extract('seriesDownloadDir'), context);
     const resolve = context.seriesDownloadDir;
-    const official = resolve('/downloads', '123', '同名剧');
-    assert.equal(official, path.join('/downloads', '红果短剧', '同名剧-' + createHash('sha256').update('123').digest('hex').slice(0, 12)));
-    assert.notEqual(official, resolve('/downloads', '456', '同名剧'));
-    const a = resolve('/downloads', 'xifan:huabo:a', '同名剧');
-    assert.notEqual(a, resolve('/downloads', '123', '同名剧'));
-    assert.notEqual(a, resolve('/downloads', 'xifan:huabo:b', '同名剧'));
+    const official = resolve('/downloads', '123456', '同名剧', 1);
+    assert.equal(official, path.join('/downloads', '同名剧', 'Season 01'));
+    // 同名但同季的两部剧（档案里共存）必须分开放，否则分集会互相覆盖
+    context.seriesRegistry = [{ series_id: '654321', series_title: '同名剧' }];
+    assert.notEqual(resolve('/downloads', '123456', '同名剧', 1), resolve('/downloads', '654321', '同名剧', 1));
+    context.seriesRegistry = [];
+    const a = resolve('/downloads', 'xifan:huabo:a', '同名剧', 1);
+    assert.ok(a.startsWith(path.join('/downloads', '西饭短剧')), 'third-party source keeps its platform folder');
+    assert.notEqual(a, resolve('/downloads', '123456', '同名剧', 1));
+    assert.notEqual(a, resolve('/downloads', 'xifan:huabo:b', '同名剧', 1));
+    assert.equal(resolve('/downloads', '123456', '同名剧', 3), path.join('/downloads', '同名剧', 'Season 03'));
   }],
   ['queue rejects spoofed lock state before filesystem writes', async () => {
     const context = { getCurrentSettings: () => ({}), normalizeDownloadQuality: () => 'auto',

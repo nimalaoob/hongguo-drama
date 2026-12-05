@@ -475,3 +475,230 @@
 .dm-series-filter { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; }
 .dm-series-filter label { font-size: 13px; color: var(--text-muted, inherit); white-space: nowrap; }
 .dm-series-filter select { height: 35px; min-width: 0; max-width: min(520px, 100%); flex: 1; }
+
+/* ── 按剧卡片视图 ───────────────────────────────────────── */
+.dm-view-switch {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  margin: 0 0 12px;
+  border-radius: 10px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-color);
+}
+
+.dm-view-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.dm-view-tab:hover { color: var(--text-primary); }
+
+.dm-view-tab.active {
+  background: var(--bg-card);
+  color: var(--accent);
+  box-shadow: var(--shadow-sm);
+}
+
+.dm-family-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dm-family-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius);
+  overflow: hidden;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.dm-family-card:hover { box-shadow: var(--shadow-sm); }
+.dm-family-card.expanded { border-color: var(--accent-border); }
+
+.dm-family-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  cursor: pointer;
+  outline: none;
+}
+
+.dm-family-head:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+
+.dm-family-cover {
+  width: 52px;
+  height: 70px;
+  border-radius: 8px;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: var(--bg-inset);
+}
+
+.dm-family-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.dm-family-body { flex: 1; min-width: 0; }
+
+.dm-family-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dm-family-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 6px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.dm-family-count { font-variant-numeric: tabular-nums; }
+.dm-family-count.is-complete { color: var(--success, #3fa45b); }
+.dm-family-missing { color: var(--warning, #c8860d); }
+.dm-family-active { color: var(--accent); }
+.dm-family-failed { color: var(--danger); }
+
+.dm-family-bar {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--bg-inset);
+  overflow: hidden;
+}
+
+.dm-family-bar-fill {
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+  transition: width 0.2s;
+}
+
+.dm-family-chevron {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+  transition: transform 0.18s;
+}
+
+.dm-family-chevron.open { transform: rotate(90deg); }
+
+.dm-family-detail {
+  border-top: 1px solid var(--border-color);
+  padding: 12px 14px;
+  background: var(--bg-inset);
+}
+
+.dm-family-loading {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-tertiary);
+}
+
+.dm-family-season + .dm-family-season {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border-color);
+}
+
+.dm-family-season-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  margin-bottom: 6px;
+}
+
+.dm-family-season-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 5px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.dm-family-season-title {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dm-family-season-count {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.dm-family-complete {
+  margin: 0;
+  font-size: 12px;
+  color: var(--success, #3fa45b);
+}
+
+.dm-family-episodes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.dm-family-episodes-label {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-right: 2px;
+}
+
+.dm-family-ep {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
+.dm-family-ep.is-active {
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+.dm-family-ep.is-locked {
+  opacity: 0.5;
+  text-decoration: line-through;
+}
+
+@media (max-width: 640px) {
+  .dm-family-cover { width: 44px; height: 60px; }
+  .dm-family-head { gap: 10px; padding: 10px 12px; }
+}
+
+.dm-family-refill { margin-left: 4px; padding: 2px 8px; font-size: 12px; }

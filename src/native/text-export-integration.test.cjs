@@ -37,7 +37,7 @@ function fixture(t, exporter = async () => ({ comments: { ok: 1, fail: 0, skippe
     setSettings: value => { settings = { ...settings, ...value }; }, failSave: () => { failSave = true; } };
 }
 
-test('text export follows an existing task destination after settings change', async t => {
+test('text export follows the migrated task destination after a settings change', async t => {
   const h = fixture(t);
   const oldFile = path.join(h.root, 'old', 'original-name.mp4');
   h.context.existingTask = { id: 'old', type: 'hongguo', status: 'pending', downloadQuality: 'auto', savePath: oldFile,
@@ -49,8 +49,13 @@ test('text export follows an existing task destination after settings change', a
   assert.equal(result.success, true);
   assert.equal(result.count, 0);
   assert.equal(h.calls.length, 1);
-  assert.equal(h.calls[0].episodes[0].savePath, oldFile);
-  assert.equal(path.dirname(h.calls[0].reviewsPath), path.dirname(oldFile));
+  // 未下载的排队任务会被搬到新的分季目录（旧文件不存在，不存在数据丢失），
+  // 导出必须跟着任务实际位置写，否则弹幕/评论会落到已废弃的旧目录。
+  const migrated = h.run('downloadTasks[0].savePath');
+  assert.equal(h.calls[0].episodes[0].savePath, migrated);
+  assert.notEqual(migrated, oldFile);
+  assert.match(migrated, /[\\/]测试剧[\\/]Season 01[\\/]/);
+  assert.equal(path.dirname(h.calls[0].reviewsPath), path.dirname(migrated));
 });
 
 test('text export uses repaired task paths and ignores renderer supplied destinations', async t => {

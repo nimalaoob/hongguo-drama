@@ -227,7 +227,7 @@ test('ordinary downloads retain their original directory and legacy NAS tasks op
   const h = fixture(t);
   assert.equal((await h.handlers['hongguo-download-batch']({}, { seriesId, seriesTitle: series.series_title, episodes: series.episodes })).success, true);
   const ordinary = h.run('downloadTasks[0]');
-  assert.equal(ordinary.customDir, h.context.seriesDownloadDir(h.root, seriesId, series.series_title));
+  assert.equal(ordinary.customDir, h.context.seriesDownloadDir(h.root, seriesId, series.series_title, 2));
   assert.equal(ordinary.nasDestination, undefined);
   const legacy = path.join(h.target, 'legacy'); fs.mkdirSync(legacy);
   ordinary.nasTargets = [{ directory: legacy }];
@@ -279,7 +279,7 @@ test('NAS IPC can create a series folder while older callers retain the selected
   assert.equal(h.run('downloadTasks[0].nasDestination.directory'), result.directory);
 });
 
-test('ordinary downloads optionally save series metadata without retargeting videos or writing episode NFO', async t => {
+test('ordinary downloads write poster and series metadata beside the season folder, never per-episode NFO', async t => {
   const h = fixture(t);
   h.context.getCurrentSettings = () => ({ root: h.root, download_metadata: true });
   assert.equal(h.run('applyEditableSettings({}, {download_metadata:true}).download_metadata'), true);
@@ -288,10 +288,14 @@ test('ordinary downloads optionally save series metadata without retargeting vid
   assert.equal(result.success, true, result.error);
   const task = h.run('downloadTasks[0]');
   assert.equal(task.nasDestination, undefined);
-  assert.ok(fs.existsSync(path.join(task.customDir, 'tvshow.nfo')));
-  assert.ok(fs.existsSync(path.join(task.customDir, 'poster.jpg')));
-  assert.ok(fs.existsSync(path.join(task.customDir, '简介.txt')));
-  assert.deepEqual(fs.readdirSync(task.customDir).filter(name => name.endsWith('.nfo')), ['tvshow.nfo']);
+  // 剧根目录（Season NN 的上一层）存资料，分集在季目录
+  const seriesRoot = path.dirname(task.customDir);
+  assert.equal(path.basename(task.customDir), 'Season 02', 'a multi-season title must download into its own season folder');
+  assert.ok(fs.existsSync(path.join(seriesRoot, 'tvshow.nfo')));
+  assert.ok(fs.existsSync(path.join(seriesRoot, 'poster.jpg')));
+  assert.ok(fs.existsSync(path.join(seriesRoot, '简介.txt')));
+  assert.deepEqual(fs.readdirSync(seriesRoot).filter(name => name.endsWith('.nfo')), ['tvshow.nfo']);
+  assert.deepEqual(fs.readdirSync(task.customDir), [], 'the season folder holds videos only');
 });
 
 test('a copied video recovers its identity after index writing fails, without manual deletion', async t => {

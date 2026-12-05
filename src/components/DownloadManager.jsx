@@ -2,7 +2,7 @@ import { t, useLanguage, getLanguage } from '../i18n';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import useDialogKeyboard from './useDialogKeyboard';
 import './DownloadManager.css';
-import { Download, Trash2, RefreshCw, X, Film, Square, Folder, Zap, CheckSquare, Play, Pause, Layers } from './icons';
+import { Download, Trash2, RefreshCw, X, Film, Square, Folder, Zap, CheckSquare, Play, Pause, Layers, ChevronRight } from './icons';
 
 const STATUS_TEXT = {
   pending: '等待中',
@@ -24,6 +24,36 @@ const isWaitingRetry = task => task.status === 'failed' && !!task.retryAt;
 const needsManualRetry = task => task.status === 'stopped' || task.status === 'failed' && !isWaitingRetry(task);
 const seriesKey = task => task.hongguoInfo?.series_id != null ? `series:${task.hongguoInfo.series_id}` : `task:${task.id}`;
 const seriesLabel = task => task.hongguoInfo?.series_title || task.title || task.filename || '';
+
+// 剧名去掉季号后缀，用于把同一部剧的多季拼成一张卡片
+const SEASON_SUFFIX = /(?:第\s*[0-9一二三四五六七八九十百零〇丙两]+\s*[季部]|(?:season|s)\s*\d+)\s*$/i;
+function baseSeriesTitle(title) {
+  const raw = String(title || '').trim();
+  if (!raw) return '';
+  const stripped = raw.replace(SEASON_SUFFIX, '').replace(/[\s:：·\-—_、,，.。!！?？]+$/u, '').trim();
+  return stripped || raw;
+}
+// 季号：优先任务自带，其次从剧名解析（兼容「第七季」这种中文数字）
+const CN_DIGITS = { 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
+function chineseNumber(text) {
+  if (/^\d+$/.test(text)) return Number(text);
+  if (text === '十') return 10;
+  const ten = text.indexOf('十');
+  if (ten >= 0) {
+    const left = ten === 0 ? 1 : CN_DIGITS[text.slice(0, ten)] || 1;
+    const right = ten === text.length - 1 ? 0 : CN_DIGITS[text.slice(ten + 1)] || 0;
+    return left * 10 + right;
+  }
+  return CN_DIGITS[text] || 1;
+}
+function seasonOfTask(task) {
+  const explicit = Number(task?.hongguoInfo?.season);
+  if (Number.isSafeInteger(explicit) && explicit > 0) return explicit;
+  const m = String(task?.hongguoInfo?.series_title || '').match(/(?:第|season\s*|s)\s*([0-9一二三四五六七八九十两]+)\s*[季部]?/i);
+  return m ? Math.max(1, chineseNumber(m[1])) : 1;
+}
+const familyKey = task => task.hongguoInfo?.series_id != null
+  ? `family:${baseSeriesTitle(task.hongguoInfo.series_title || '')}` : `task:${task.id}`;
 
 function sortTasks(list) {
   const key = seriesKey;
@@ -60,7 +90,7 @@ function fmtBytes(bytes) {
 
 const PAGE_SIZE = 100;
 
-function DownloadManager({ onNavigate, active = true }) {
+function DownloadManager({ onNavigate, active = true, defaultView = 'series' }) {
   useLanguage();
   const [tasks, setTasks] = useState([]);
   const [selected, setSelected] = useState(new Set());
@@ -78,6 +108,11 @@ function DownloadManager({ onNavigate, active = true }) {
   const [seriesFilter, setSeriesFilter] = useState('');
   const [orderVersion, setOrderVersion] = useState(0);
   const [loadError, setLoadError] = useState('');
+  // 视图：series=按剧的卡片（默认），episodes=逐集列表
+  const [viewMode, setViewMode] = useState(defaultView === 'episodes' ? 'episodes' : 'series');
+  const [openFamily, setOpenFamily] = useState('');
+  const [familyDetails, setFamilyDetails] = useState({});
+  const detailRequests = useRef(new Set());
   const toastTimerRef = useRef(null);
   const moreActionsRef = useRef(null);
   const mergeRequestRef = useRef(false);
@@ -521,6 +556,103 @@ function DownloadManager({ onNavigate, active = true }) {
   }, [scopedTasks]);
   const failedCount = failedTasks.length;
 
+  // ── 按剧聚合：一部剧一张卡片，显示 已下/总共，点开看缺哪几集 ──
+  const familyGroups = useMemo(() => {
+    const groups = new Map();
+    for (const task of scopedTasks) {
+      const key = familyKey(task);
+      const season = seasonOfTask(task);
+      const base = task.hongguoInfo?.series_id != null ? baseSeriesTitle(task.hongguoInfo.series_title || '') : seriesLabel(task);
+      const group = groups.get(key) || {
+        key,
+        title: base || seriesLabel(task),
+        cover: '',
+        seasonIds: new Map(),
+        tasks: [],
+        done: 0,
+        total: 0,
+        active: 0,
+        failed: 0,
+        bytes: 0,
+        latest: 0,
+      };
+      group.tasks.push(task);
+      const seasonId = task.hongguoInfo?.series_id != null ? String(task.hongguoInfo.series_id) : '';
+      if (seasonId && !group.seasonIds.has(seasonId)) group.seasonIds.set(seasonId, { seriesId: seasonId, season, title: task.hongguoInfo.series_title || base });
+      if (!group.cover) group.cover = task.videoInfo?.cover || task.hongguoInfo?.cover || '';
+      if (task.status === 'completed') { group.done++; group.bytes += task.totalBytes || task.receivedBytes || 0; }
+      if (task.status === 'downloading' || task.status === 'pending') group.active++;
+      if (needsManualRetry(task) || isWaitingRetry(task)) group.failed++;
+      group.latest = Math.max(group.latest, task.startTime || 0);
+      groups.set(key, group);
+    }
+    return [...groups.values()].map(group => ({
+      ...group,
+      seasons: [...group.seasonIds.values()].sort((a, b) => a.season - b.season),
+      // 集数总量以档案为准（详情接口回来后会覆盖），先用已登记任务数兜底
+      total: group.total || group.tasks.length,
+    })).sort((a, b) => b.latest - a.latest);
+  }, [scopedTasks]);
+
+  const loadFamilyDetail = useCallback(async (group) => {
+    const requestKey = group.key;
+    if (detailRequests.current.has(requestKey)) return;
+    detailRequests.current.add(requestKey);
+    try {
+      const merged = { episodes: [], total: 0, cover: '', series: [] };
+      let answered = false;
+      for (const season of group.seasons.length ? group.seasons : [{ seriesId: '', season: 1 }]) {
+        if (!season.seriesId) continue;
+        try {
+          const result = await window.electronAPI.getLocalLibraryDetail(season.seriesId, { season: season.season || 0 });
+          if (!result?.success || !result.data) continue;
+          answered = true;
+          const data = result.data;
+          merged.cover ||= data.cover || '';
+          merged.total += Number(data.total) || (data.episodes || []).length;
+          merged.series.push({ seriesId: season.seriesId, season: season.season, title: data.series_title || season.title, episodes: data.episodes || [] });
+        } catch (_) { /* 单季失败不影响其他季 */ }
+      }
+      // 一次都没拿到就记成空结果，避免每帧重试同一部剧
+      setFamilyDetails(previous => ({ ...previous, [requestKey]: answered ? merged : { ...merged, failed: true } }));
+    } finally { detailRequests.current.delete(requestKey); }
+  }, []);
+
+  const toggleFamily = useCallback((group) => {
+    setOpenFamily(previous => previous === group.key ? '' : group.key);
+  }, []);
+
+  // 卡片上的「已下/总共」要按档案集数算，所以进页就先把每部剧的分集详情拉回来，
+  // 拉过的不重复拉（detailRequests 兼作失败去重，避免请求风暴）。
+  useEffect(() => {
+    if (!active || viewMode !== 'series') return;
+    for (const group of familyGroups) {
+      if (familyDetails[group.key] || detailRequests.current.has(group.key)) continue;
+      loadFamilyDetail(group);
+    }
+  }, [active, viewMode, familyGroups, familyDetails, loadFamilyDetail]);
+
+  // 为某部剧补齐缺失的分集（逐集下单，单集失败不中断）
+  const [refilling, setRefilling] = useState('');
+  const refillFamily = useCallback(async (group, seasonList) => {
+    if (refilling) return;
+    setRefilling(group.key);
+    let ok = 0, failed = 0;
+    try {
+      for (const season of seasonList) {
+        for (const episode of season.episodes.filter(ep => !ep.downloaded && !ep.locked)) {
+          try {
+            const result = await window.electronAPI.downloadSingleEpisode(season.seriesId, episode.vid_index, 'auto');
+            if (result?.success) ok++; else failed++;
+          } catch (_) { failed++; }
+        }
+      }
+      if (failed) showToast(`已加入 ${ok} 集，${failed} 集提交失败`, 'error');
+      else if (ok) showToast(`已加入下载队列 ${ok} 集`, 'success');
+      if (ok) loadFamilyDetail(group);
+    } finally { setRefilling(''); }
+  }, [refilling, loadFamilyDetail, showToast]);
+
   // 与主进程 pauseAllTasks 一致；按钮始终控制所有剧，不受当前筛选影响。
   const pausableCount = useMemo(
     () => tasks.filter((t) => ['pending', 'downloading'].includes(t.status) || t.status === 'failed' && t.retryAt).length,
@@ -722,6 +854,104 @@ function DownloadManager({ onNavigate, active = true }) {
       )}
 
       {loadError && <div className="alert alert-error" role="alert">{t(loadError)}<button className="btn btn-outline btn-sm" onClick={() => refresh(true)}>{t("重新加载")}</button></div>}
+      {scopedTasks.length > 0 && (
+        <div className="dm-view-switch" role="tablist" aria-label={t('下载视图')}>
+          <button type="button" role="tab" aria-selected={viewMode === 'series'}
+            className={`dm-view-tab ${viewMode === 'series' ? 'active' : ''}`}
+            onClick={() => setViewMode('series')}>
+            <Film size={14} />{t('按剧查看')}
+          </button>
+          <button type="button" role="tab" aria-selected={viewMode === 'episodes'}
+            className={`dm-view-tab ${viewMode === 'episodes' ? 'active' : ''}`}
+            onClick={() => { setViewMode('episodes'); setOpenFamily(''); }}>
+            <Layers size={14} />{t('逐集查看')}
+          </button>
+        </div>
+      )}
+      {viewMode === 'series' && familyGroups.length > 0 && (
+        <div className="dm-family-list">
+          {familyGroups.map(group => {
+            const detail = familyDetails[group.key];
+            const total = detail?.total || group.total;
+            const done = detail
+              ? detail.series.reduce((sum, item) => sum + item.episodes.filter(ep => ep.downloaded).length, 0)
+              : group.done;
+            const missing = Math.max(0, total - done);
+            const expanded = openFamily === group.key;
+            const cover = group.cover || detail?.cover || '';
+            const pct = total > 0 ? Math.round(done / total * 100) : 0;
+            return (
+              <div key={group.key} className={`dm-family-card ${expanded ? 'expanded' : ''}`}>
+                <div className="dm-family-head" role="button" tabIndex={0} aria-expanded={expanded}
+                  onClick={() => toggleFamily(group)}
+                  onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggleFamily(group); } }}>
+                  <div className="dm-family-cover">
+                    {cover ? <img src={cover} alt="" loading="lazy" /> : <div className="cover-placeholder"><Film size={20} /></div>}
+                  </div>
+                  <div className="dm-family-body">
+                    <div className="dm-family-title">{group.title}</div>
+                    <div className="dm-family-meta">
+                      <span className={`dm-family-count ${missing === 0 && total > 0 ? 'is-complete' : ''}`}>
+                        {done}/{total}{t(' 集')}
+                      </span>
+                      {missing > 0 && <span className="dm-family-missing">{t('缺 {0} 集', [String(missing)])}</span>}
+                      {group.active > 0 && <span className="dm-family-active">{t('进行中 {0}', [String(group.active)])}</span>}
+                      {group.failed > 0 && <span className="dm-family-failed">{t('异常 {0}', [String(group.failed)])}</span>}
+                    </div>
+                    <div className="dm-family-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}
+                      aria-label={t('本剧完成度')}>
+                      <div className="dm-family-bar-fill" style={{ width: pct + '%' }} />
+                    </div>
+                  </div>
+                  <ChevronRight size={16} className={`dm-family-chevron ${expanded ? 'open' : ''}`} />
+                </div>
+                {expanded && (
+                  <div className="dm-family-detail">
+                    {!detail && <p className="dm-family-loading">{t('正在读取分集…')}</p>}
+                    {detail?.series.map(season => {
+                      const missingEpisodes = season.episodes.filter(ep => !ep.downloaded);
+                      return (
+                        <div key={season.seriesId} className="dm-family-season">
+                          <div className="dm-family-season-head">
+                            <span className="dm-family-season-tag">Season {String(season.season || 1).padStart(2, '0')}</span>
+                            <span className="dm-family-season-title">{season.title}</span>
+                            <span className="dm-family-season-count">
+                              {season.episodes.filter(ep => ep.downloaded).length}/{season.episodes.length}{t(' 集')}
+                            </span>
+                          </div>
+                          {missingEpisodes.length === 0 ? (
+                            <p className="dm-family-complete">{t('本季已全部下载')}</p>
+                          ) : (
+                            <div className="dm-family-episodes">
+                              <span className="dm-family-episodes-label">{t('缺：')}</span>
+                              {missingEpisodes.map(ep => (
+                                <span key={`${season.seriesId}:${ep.vid_index}`}
+                                  className={`dm-family-ep ${ep.status === 'downloading' ? 'is-active' : ''} ${ep.locked ? 'is-locked' : ''}`}
+                                  title={ep.locked ? t('来源已锁定') : (ep.status === 'downloading' ? t('下载中 {0}%', [String(ep.progress || 0)]) : t('第 {0} 集', [String(ep.vid_index)]))}>
+                                  {ep.vid_index}
+                                </span>
+                              ))}
+                              {missingEpisodes.some(ep => !ep.locked) && (
+                                <button type="button" className="btn btn-outline btn-sm dm-family-refill"
+                                  disabled={!!refilling}
+                                  onClick={() => refillFamily(group, [{ seriesId: season.seriesId, episodes: season.episodes }])}>
+                                  {refilling === group.key ? <RefreshCw size={12} className="spin" /> : <Download size={12} />}
+                                  {t('补齐本季')}
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       {seriesOptions.length > 1 && (
         <div className="dm-series-filter">
           <label htmlFor="dm-series-select">{t("按剧集查看")}</label>
@@ -741,7 +971,7 @@ function DownloadManager({ onNavigate, active = true }) {
           </select>
         </div>
       )}
-      {scopedTasks.length > 0 && <div className="dm-pagination">
+      {viewMode === 'episodes' && scopedTasks.length > 0 && <div className="dm-pagination">
         <div className="dm-selection-summary">
           <button className="btn btn-outline btn-sm" onClick={allSelected ? clearSelection : selectAll}
             title={activeFilter
@@ -761,14 +991,14 @@ function DownloadManager({ onNavigate, active = true }) {
         </nav>
       </div>}
 
-      {scopedTasks.length === 0 ? (
+      {viewMode === 'episodes' && scopedTasks.length === 0 ? (
         <div className="dm-empty">
           <Download size={40} />
           <p>{t("暂无下载任务")}</p>
           <p className="dm-empty-sub">{t("搜索剧名或粘贴分享链接，选择想保存的集数。")}</p>
           {onNavigate && <button className="btn btn-primary" onClick={() => onNavigate('download')}>{t("添加第一部短剧")}</button>}
         </div>
-      ) : (
+      ) : viewMode === 'episodes' ? (
         <div className="dm-list">
           {visibleTasks.map((task) => {
 
@@ -848,7 +1078,7 @@ function DownloadManager({ onNavigate, active = true }) {
             );
           })}
         </div>
-      )}
+      ) : null}
 
       {toast && (
         <div className={`dm-toast dm-toast-${toast.type}`} role={toast.type === 'error' ? 'alert' : 'status'} onClick={() => setToast(null)}>

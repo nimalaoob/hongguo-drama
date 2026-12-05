@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const { transformSync } = require('esbuild');
 
-function mount(api = {}, props = {}) {
+function mount(api = {}, props = { defaultView: 'episodes' }) {
   const slots = [], effects = [], cleanups = [], events = new Map(), timers = new Map(), domEvents = new Map();
   let cursor = 0, tree, timerId = 0, writes = 0, dialogOpen;
   const changed = (old, deps) => !old || deps.some((d, i) => !Object.is(d, old[i]));
@@ -429,6 +429,48 @@ const runningMerge = () => ({ id: 'm', status: 'running', total: 2, done: 0, pro
     const ui = mount({ getSeriesList: async () => [{ series_id: 'A', series_title: 'A' }], mergeSeries: async () => ({ success: true, count: 2, totalBytes: 100000, totalDuration: 0 }) }); await ui.flush();
     ui.button('合并整部剧').props.onClick(); ui.render(); await ui.button('智能快速合并').props.onClick(); await ui.flush();
     assert.ok(!ui.text().includes('0 分钟')); assert.ok(ui.text().includes('开始合并 2 集')); ui.unmount();
+  });
+  await test('series view groups episodes into one drama card and lists missing episodes', async () => {
+    const api = {
+      getDownloadTasks: async () => [
+        { id: 'a1', status: 'completed', savePath: '/x/剧A/Season 01/剧A_S01E001.mp4', startTime: 2,
+          hongguoInfo: { series_id: 'S1', series_title: '剧A', vid_index: 1 } },
+        { id: 'a2', status: 'completed', savePath: '/x/剧A/Season 01/剧A_S01E002.mp4', startTime: 3,
+          hongguoInfo: { series_id: 'S1', series_title: '剧A', vid_index: 2 } },
+      ],
+      getLocalLibraryDetail: async () => ({ success: true, data: { series_title: '剧A', cover: '', total: 3,
+        episodes: [
+          { vid_index: 1, downloaded: true }, { vid_index: 2, downloaded: true },
+          { vid_index: 3, downloaded: false, locked: false },
+        ] } }),
+    };
+    const ui = mount(api, { defaultView: 'series' }); await ui.flush();
+    assert.ok(ui.text().includes('剧A'), 'drama title is shown once for the whole series');
+    assert.ok(ui.text().includes('2/3'), 'card shows downloaded/total');
+    const card = ui.find(n => (n.props.className || '').startsWith('dm-family-card'));
+    assert.ok(card, 'a drama card must be rendered');
+    card.children[0].props.onClick(); await ui.flush();
+    assert.ok(ui.text().includes('Season 01'), 'expanding shows the season');
+    assert.ok(ui.text().includes('3'), 'the missing episode number is listed');
+    assert.ok(ui.text().includes('缺 1 集'));
+    ui.unmount();
+  });
+  await test('series view can queue every missing episode of a season', async () => {
+    const calls = [];
+    const api = {
+      getDownloadTasks: async () => [{ id: 'a1', status: 'completed', startTime: 2,
+        hongguoInfo: { series_id: 'S1', series_title: '剧A', vid_index: 1 } }],
+      getLocalLibraryDetail: async () => ({ success: true, data: { series_title: '剧A', total: 3, episodes: [
+        { vid_index: 1, downloaded: true }, { vid_index: 2, downloaded: false },
+        { vid_index: 3, downloaded: false, locked: true }] } }),
+      downloadSingleEpisode: async (seriesId, index) => { calls.push([seriesId, index]); return { success: true }; },
+    };
+    const ui = mount(api, { defaultView: 'series' }); await ui.flush();
+    ui.find(n => (n.props.className || '').startsWith('dm-family-card')).children[0].props.onClick(); await ui.flush();
+    await ui.button('补齐本季').props.onClick(); await ui.flush();
+    assert.deepEqual(calls, [['S1', 2]], 'only unlocked missing episodes are queued');
+    assert.ok(ui.text().includes('已加入下载队列 1 集'));
+    ui.unmount();
   });
   console.log(`Download manager: ${passed} passed, ${failures} failed`); process.exitCode = failures ? 1 : 0;
 })();

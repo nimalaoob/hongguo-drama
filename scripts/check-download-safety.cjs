@@ -899,7 +899,9 @@ async function crashedTemporary(overrides = {}) {
     for (let i = 0; i < 100 && h.context.events.length === 0; i++) await new Promise(resolve => setTimeout(resolve, 5));
     assert.equal(h.context.events.length, 1);
     assert.equal(h.context.events[0].danmaku.ok, 1);
-    assert.equal(fs.existsSync(path.join(h.dir, `${one.filename.replace(/\.mp4$/i, '')}.danmaku.json`)), true);
+    // 旧平铺任务会被迁到 /<剧名>/Season NN/，导出应跟着任务实际 savePath 走
+    const exported = path.dirname(h.run('downloadTasks[0].savePath'));
+    assert.equal(fs.existsSync(path.join(exported, `${one.filename.replace(/\.mp4$/i, '')}.danmaku.json`)), true);
     assert.deepEqual(fs.readdirSync(copyDir), [], 'legacy NAS copy directory must stay untouched');
     textExportFetchers = null;
   });
@@ -1048,6 +1050,21 @@ async function crashedTemporary(overrides = {}) {
     await h.context.enqueueEpisodes({ seriesId: 'S', seriesTitle: 'Short', episodes: series()[0].episodes });
     const paths = h.run('downloadTasks.map(task => task.savePath)');
     assert.equal(new Set(paths).size, 2, 'different episodes must not share a final or temporary path');
+  });
+  await check('multi-season titles land in /剧名/Season NN/ with the season stripped from the drama name', async () => {
+    const h = load();
+    await h.context.enqueueEpisodes({ seriesId: '7500000000000000001', seriesTitle: '凡人百世书第七季', cover: '',
+      episodes: [{ vid: 'a', vid_index: 1, season: 7 }, { vid: 'b', vid_index: 2, season: 7 }] });
+    const paths = h.run('downloadTasks.map(task => task.savePath)');
+    for (const savePath of paths) {
+      assert.equal(path.basename(path.dirname(savePath)), 'Season 07', 'episodes must live in their season folder');
+      assert.equal(path.basename(path.dirname(path.dirname(savePath))), '凡人百世书', 'the season suffix must not be part of the drama folder');
+    }
+    // 同一部剧的另一季不应该落到同一个 Season 目录
+    await h.context.enqueueEpisodes({ seriesId: '7500000000000000002', seriesTitle: '凡人百世书第八季', episodes: [{ vid: 'c', vid_index: 1, season: 8 }] });
+    const extra = h.run('downloadTasks.find(task => task.hongguoInfo.vid === "c").savePath');
+    assert.equal(path.basename(path.dirname(extra)), 'Season 08');
+    assert.equal(path.basename(path.dirname(path.dirname(extra))), '凡人百世书');
   });
   await check('same-title series use independent directories; legacy records still resolve', () => {
     const h = load();

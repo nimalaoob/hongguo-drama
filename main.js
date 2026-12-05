@@ -946,7 +946,9 @@ async function executeHongguoDownload(task) {
       return actual;
     };
     const root = String(settings.root || '').trim() || app.getPath('downloads');
-    const downloadDir = task.customDir || seriesDownloadDir(root, hongguoInfo?.series_id, series_title);
+    const parsedTitle = episodeFilename.seasonParts(series_title);
+    const taskSeason = Number(hongguoInfo?.season) > 0 ? Number(hongguoInfo.season) : parsedTitle.season;
+    const downloadDir = task.customDir || seriesDownloadDir(root, hongguoInfo?.series_id, series_title, taskSeason);
     finalPath = task.savePath || path.join(downloadDir, filename);
     task.savePath = finalPath;
     task.customDir ||= downloadDir;
@@ -2074,7 +2076,7 @@ function rescanDownloadsFromDisk() {
         id: 'rescanned_' + randomUUID(),
         batchId: 'rescanned',
         savePath: f.path,
-        customDir: scanned.dir,
+        customDir: path.dirname(f.path),
         directoryIdentity: readDirectoryIdentity(path.dirname(f.path)),
         filename: f.filename,
         title: `《${s.series_title}》第${String(f.vid_index).padStart(3, '0')}集`,
@@ -2465,28 +2467,139 @@ ipcMain.handle('open-episode-external', async (_event, seriesId, vidIndex) => {
 
 ipcMain.handle('get-merge-tasks', async () => mergeTasks.map(({ child, ...rest }) => rest));
 
-function seriesDownloadDir(root, seriesId, seriesTitle) {
-  const title = sanitizeFolderName(seriesTitle) || '未命名短剧';
-  const suffix = createHash('sha256').update(String(seriesId)).digest('hex').slice(0, 12);
-  return path.join(root, String(seriesId).startsWith('dramabox:') ? 'DramaBox' : String(seriesId).startsWith('reelshort:') ? 'ReelShort' : String(seriesId).startsWith('hema:') ? '河马短剧' : String(seriesId).startsWith('xifan:') ? '西饭短剧' : '红果短剧', `${title}-${suffix}`);
+// 第三方片源仍按来源分目录，避免不同站的同名剧撞在一起。红果（纯数字剧号）直接落在根目录下。
+const THIRD_PARTY_PLATFORM = [['dramabox:', 'DramaBox'], ['reelshort:', 'ReelShort'], ['hema:', '河马短剧'], ['xifan:', '西饭短剧']];
+function platformFolderFor(seriesId) {
+  const id = String(seriesId || '');
+  for (const [prefix, folder] of THIRD_PARTY_PLATFORM) if (id.startsWith(prefix)) return folder;
+  return id.startsWith('custom:') ? '自定义来源' : '';
 }
 
-/** 找到某剧在磁盘上的目录（优先用任务记录，其次按标题推导） */
+/** 目录名用「基础剧名」：把「凡人百世书第七季」的季号后缀剥掉，季号只进 Season NN。 */
+function seriesFolderTitle(seriesTitle) {
+  const parsed = episodeFilename.seasonParts(seriesTitle);
+  return sanitizeFolderName(parsed.base) || '未命名短剧';
+}
+
+function seasonFolderName(season) {
+  const value = Number(season);
+  return `Season ${String(Number.isSafeInteger(value) && value > 0 ? value : 1).padStart(2, '0')}`;
+}
+
+/** 剧根目录：/<剧名>/（第三方再加一层平台目录） */
+function seriesRootDir(root, seriesId, seriesTitle) {
+  const platform = platformFolderFor(seriesId);
+  const title = seriesFolderTitle(seriesTitle);
+  // 红果官方剧号是纯数字，剧名足够区分；第三方/自定义来源可能出现同名不同剧，
+  // 加 12 位短哈希隔离，避免两部剧的季目录被合并。
+  const identity = String(seriesId || '');
+  // 纯数字（红果官方剧号）用干净的 /剧名/；同一部剧的不同季共用这个目录（季号进 Season NN）。
+  // 只有档案里存在「同名且同季、但剧号不同」的剧（真正重名的两部剧），才退到带短哈希的目录，
+  // 否则两部戏的分集会被写进同一个季目录。
+  const ownSeason = episodeFilename.seasonParts(seriesTitle).season;
+  const collision = typeof seriesRegistry !== 'undefined' && Array.isArray(seriesRegistry)
+    && seriesRegistry.some(item => String(item.series_id) !== identity
+      && seriesFolderTitle(item.series_title) === title
+      && episodeFilename.seasonParts(item.series_title).season === ownSeason);
+  const folder = /^\d{6,30}$/.test(identity) && !collision
+    ? title
+    : `${title}-${createHash('sha256').update(identity).digest('hex').slice(0, 12)}`;
+  return platform ? path.join(root, platform, folder) : path.join(root, folder);
+}
+
+/** 某一季的实际目录：/<剧名>/Season NN/ */
+function seriesDownloadDir(root, seriesId, seriesTitle, season) {
+  return path.join(seriesRootDir(root, seriesId, seriesTitle), seasonFolderName(season));
+}
+
+/** 从任意任务目录回溯到剧根目录（Season NN 的上一层） */
+function seriesRootFromDirectory(directory) {
+  if (!directory) return null;
+  return /^Season \d{2,}$/.test(path.basename(directory)) ? path.dirname(directory) : directory;
+}
+
+/** 扫描用目录集合：剧根 + 其下所有 Season NN 子目录 */
+function episodeScanDirs(directory) {
+  if (!directory) return [];
+  const root = seriesRootFromDirectory(directory);
+  const dirs = [root];
+  try {
+    for (const name of fs.readdirSync(root)) {
+      if (!/^Season \d{2,}$/.test(name)) continue;
+      const child = path.join(root, name);
+      try { if (fs.lstatSync(child).isDirectory()) dirs.push(child); } catch (_) {}
+    }
+  } catch (_) {}
+  return dirs;
+}
+
+/**
+ * 把剧封面存成 poster.jpg。已存在就不重复下载。
+ * 失败只返回警告文本，不阻断视频下载。
+ */
+async function ensureSeriesPoster(directory, coverUrl) {
+  if (!directory || !coverUrl) return '来源未提供封面，可稍后重新提交补齐';
+  // 已有任意格式的封面就不再重下。
+  for (const name of ['poster.jpg', 'poster.png', 'poster.webp']) {
+    try {
+      const stat = fs.lstatSync(path.join(directory, name));
+      if (stat.isFile() && !stat.isSymbolicLink() && stat.size > 0) return '';
+    } catch (error) {
+      if (error.code !== 'ENOENT') return '封面未能保存，视频下载不受影响';
+    }
+  }
+  try {
+    const url = new URL(String(coverUrl));
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return '封面地址无效';
+    fs.mkdirSync(directory, { recursive: true });
+    const response = await axios.get(url.href, {
+      ...require('./src/native/web-media-guard').webMediaRequestOptions(url.href),
+      responseType: 'arraybuffer', timeout: 15000, signal: AbortSignal.timeout(15000),
+      maxContentLength: 12 * 1024 * 1024, headers: { 'User-Agent': 'Mozilla/5.0' },
+    });
+    const image = Buffer.from(response.data);
+    if (!image.length) return '封面内容为空，视频下载不受影响';
+    // 用户要求文件名是 poster.jpg；封面绝大多数是 JPEG。
+    // 少数来源给 PNG/WebP 时不能硬改扩展名（播放器/刮削器会误判），保留真实后缀。
+    const jpeg = image.length >= 3 && image[0] === 0xff && image[1] === 0xd8 && image[2] === 0xff;
+    const png = image.length >= 8 && image.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+    const webp = image.length >= 12 && image.toString('ascii', 0, 4) === 'RIFF' && image.toString('ascii', 8, 12) === 'WEBP';
+    if (!jpeg && !png && !webp) return '封面格式无法识别，视频下载不受影响';
+    const file = path.join(directory, jpeg ? 'poster.jpg' : png ? 'poster.png' : 'poster.webp');
+    fs.writeFileSync(file, image, { flag: 'wx', mode: 0o600 });
+    return '';
+  } catch (error) {
+    if (error.code === 'EEXIST') return '';
+    return '封面未能保存，视频下载不受影响';
+  }
+}
+
+/** 找到某剧在磁盘上的剧根目录（优先用任务记录，其次按标题推导） */
 function resolveSeriesDir(seriesId, seriesTitle, covers) {
-  const fromTask = covers.find((t) => t.customDir && fs.existsSync(t.customDir));
-  if (fromTask) return fromTask.customDir;
-  const fromFile = covers.find(t => t.savePath && fs.existsSync(path.dirname(t.savePath)));
-  if (fromFile) return path.dirname(fromFile.savePath);
+  for (const task of covers) {
+    for (const candidate of [task.customDir, task.savePath && path.dirname(task.savePath)]) {
+      const root = seriesRootFromDirectory(candidate);
+      if (root && fs.existsSync(root)) return root;
+    }
+  }
   const settings = getCurrentSettings();
   const root = (settings.root && String(settings.root).trim()) ? String(settings.root).trim() : app.getPath('downloads');
-  const guess = seriesDownloadDir(root, seriesId, seriesTitle);
+  const guess = seriesRootDir(root, seriesId, seriesTitle);
   if (fs.existsSync(guess)) return guess;
-  // Older versions used title-only directories. Reuse only when ownership is unambiguous.
-  if (!/^(xifan|hema|reelshort|dramabox|custom):/.test(String(seriesId))) {
-    const title = sanitizeFolderName(seriesTitle) || '未命名短剧';
-    const owners = seriesRegistry.filter(s => sanitizeFolderName(s.series_title) === title);
-    const legacy = path.join(root, '红果短剧', title);
-    if (owners.length <= 1 && fs.existsSync(legacy)) return legacy;
+  // 旧版布局：<root>/红果短剧/<剧名>-<hash>/ 或更早的 <root>/红果短剧/<剧名>/
+  const platformRoot = path.join(root, platformFolderFor(seriesId) || '红果短剧');
+  const title = seriesFolderTitle(seriesTitle);
+  const owners = seriesRegistry.filter(s => seriesFolderTitle(s.series_title) === title);
+  if (owners.length <= 1) {
+    const legacy = path.join(platformRoot, title);
+    if (fs.existsSync(legacy)) return legacy;
+    try {
+      const prefixed = fs.readdirSync(platformRoot).filter(name => name.startsWith(`${title}-`) && /-[a-f0-9]{12}$/.test(name));
+      if (prefixed.length === 1) {
+        const candidate = path.join(platformRoot, prefixed[0]);
+        if (fs.statSync(candidate).isDirectory()) return candidate;
+      }
+    } catch (_) {}
   }
   return null;
 }
@@ -2513,7 +2626,9 @@ function repairTaskDestination(task) {
   if (!task.pathConflict) return;
   if (task.nasDestination) return;
   const settings = getCurrentSettings(), info = task.hongguoInfo || {};
-  task.customDir = seriesDownloadDir(settings.root || app.getPath('downloads'), info.series_id, info.series_title);
+  const parsed = episodeFilename.seasonParts(info.series_title);
+  const season = Number(info.season) > 0 ? Number(info.season) : parsed.season;
+  task.customDir = seriesDownloadDir(settings.root || app.getPath('downloads'), info.series_id, info.series_title, season);
   const filename = uniqueEpisodeFilename(settings, info.series_title, { vid_index: info.vid_index, title: info.ep_title, season: info.season });
   const suffix = createHash('sha256').update(String(info.vid)).digest('hex').slice(0, 8);
   task.filename = filename.replace(/\.mp4$/, `-${suffix}.mp4`);
@@ -2619,18 +2734,29 @@ async function seriesDirectoryIsUsable(directory, deadline) {
 
 async function resolveSeriesDirAsync(seriesId, seriesTitle, tasks, deadline) {
   for (const task of tasks) {
-    if (task.customDir && await seriesDirectoryIsUsable(task.customDir, deadline)) return task.customDir;
-    if (task.savePath && await seriesDirectoryIsUsable(path.dirname(task.savePath), deadline)) return path.dirname(task.savePath);
+    for (const candidate of [task.customDir, task.savePath && path.dirname(task.savePath)]) {
+      const root = seriesRootFromDirectory(candidate);
+      if (root && await seriesDirectoryIsUsable(root, deadline)) return root;
+    }
   }
   const settings = getCurrentSettings();
   const root = (settings.root && String(settings.root).trim()) ? String(settings.root).trim() : app.getPath('downloads');
-  const guess = seriesDownloadDir(root, seriesId, seriesTitle);
+  const guess = seriesRootDir(root, seriesId, seriesTitle);
   if (await seriesDirectoryIsUsable(guess, deadline)) return guess;
-  if (!/^(xifan|hema|reelshort|dramabox|custom):/.test(String(seriesId))) {
-    const title = sanitizeFolderName(seriesTitle) || '未命名短剧';
-    const owners = seriesRegistry.filter(series => sanitizeFolderName(series.series_title) === title);
-    const legacy = path.join(root, '红果短剧', title);
-    if (owners.length <= 1 && await seriesDirectoryIsUsable(legacy, deadline)) return legacy;
+  const platformRoot = path.join(root, platformFolderFor(seriesId) || '红果短剧');
+  const title = seriesFolderTitle(seriesTitle);
+  const owners = seriesRegistry.filter(series => seriesFolderTitle(series.series_title) === title);
+  if (owners.length <= 1) {
+    const legacy = path.join(platformRoot, title);
+    if (await seriesDirectoryIsUsable(legacy, deadline)) return legacy;
+    try {
+      const names = await withDeadline(fsp.readdir(platformRoot), deadline);
+      const prefixed = names.filter(name => name.startsWith(`${title}-`) && /-[a-f0-9]{12}$/.test(name));
+      if (prefixed.length === 1) {
+        const candidate = path.join(platformRoot, prefixed[0]);
+        if (await seriesDirectoryIsUsable(candidate, deadline)) return candidate;
+      }
+    } catch (_) {}
   }
   return null;
 }
@@ -2743,41 +2869,55 @@ async function scanSeriesEpisodes(seriesId, seriesTitle, tasks, entry) {
   const deadline = Date.now() + SERIES_SCAN_REACHABILITY_MS;
   const dir = await resolveSeriesDirAsync(seriesId, seriesTitle, tasks, deadline);
   let names = [], scanFailed = 0, dirIdentity = null;
+  const dirIdentities = new Map();
+  const namesByDir = new Map();
   if (dir) {
-    try {
-      const stat = await withDeadline(fsp.lstat(dir), deadline);
-      if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error();
-      dirIdentity = await withDeadline(readDirectoryIdentityAsync(dir), deadline);
-      names = await withDeadline(fsp.readdir(dir), deadline);
-    } catch (_) { scanFailed = 1; }
+    const dirs = episodeScanDirs(dir);
+    for (const scanDir of dirs) {
+      try {
+        const stat = await withDeadline(fsp.lstat(scanDir), deadline);
+        if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error();
+        dirIdentities.set(scanDir, await withDeadline(readDirectoryIdentityAsync(scanDir), deadline));
+        if (scanDir === dir) dirIdentity = dirIdentities.get(scanDir);
+        const listing = await withDeadline(fsp.readdir(scanDir), deadline);
+        namesByDir.set(scanDir, listing);
+        names.push(...listing);
+      } catch (_) { scanFailed = 1; }
+    }
   } else {
     scanFailed = 1;
   }
 
+  const dirSet = new Set(namesByDir.keys());
   const sharedDirectory = dir && (downloadTasks.some(task => String(task.hongguoInfo?.series_id) !== seriesId
-      && task.savePath && path.dirname(task.savePath) === dir)
-    || mergeTasks.some(task => String(task.seriesId) !== seriesId && task.output && path.dirname(task.output) === dir));
+      && task.savePath && dirSet.has(path.dirname(task.savePath)))
+    || mergeTasks.some(task => String(task.seriesId) !== seriesId && task.output && dirSet.has(path.dirname(task.output)))
+    || seriesRegistry.some(series => String(series.series_id) !== seriesId
+      && seriesRootDir(path.dirname(dir), series.series_id, series.series_title) === dir));
   const registeredPaths = new Set([...downloadTasks.map(task => task.savePath), ...mergeTasks.map(task => task.output)].filter(Boolean));
   const episodeNames = new Map();
   const formats = new Set([getCurrentSettings().name_format, '剧名S季E集数', '剧名 集数', '剧名 集数 标题', '剧名']);
   const ambiguousTitle = sharedDirectory && (seriesRegistry.some(series => String(series.series_id) !== seriesId
-      && sanitizeFolderName(series.series_title) === sanitizeFolderName(seriesTitle))
+      && seriesFolderTitle(series.series_title) === seriesFolderTitle(seriesTitle))
     || downloadTasks.some(task => String(task.hongguoInfo?.series_id) !== seriesId && task.savePath
-      && path.dirname(task.savePath) === dir
-      && sanitizeFolderName(task.hongguoInfo?.series_title || '') === sanitizeFolderName(seriesTitle)));
+      && dirSet.has(path.dirname(task.savePath))
+      && seriesFolderTitle(task.hongguoInfo?.series_title || '') === seriesFolderTitle(seriesTitle)));
   if (!ambiguousTitle) for (const episode of entry?.episodes || []) {
     for (const nameFormat of formats) {
       if (sharedDirectory && !/剧名|\bseries_title\b/.test(nameFormat || '')) continue;
       episodeNames.set(uniqueEpisodeFilename({ name_format: nameFormat }, seriesTitle, episode), Number(episode.vid_index));
     }
   }
-  const candidates = names.map(name => {
-    if (!/\.mp4$/i.test(name) || name.includes('合集')) return null;
-    const idx = episodeNames.get(name) || 0;
-    const full = dir && path.join(dir, name);
-    if (!idx || !full || byIndex.has(idx) || registeredPaths.has(full) || !ownsEpisodeFiles(full, tasks)) return null;
-    return { idx, full, name };
-  }).filter(Boolean);
+  const candidates = [];
+  for (const [scanDir, listing] of namesByDir) {
+    for (const name of listing) {
+      if (!/\.mp4$/i.test(name) || name.includes('合集')) continue;
+      const idx = episodeNames.get(name) || 0;
+      const full = path.join(scanDir, name);
+      if (!idx || byIndex.has(idx) || registeredPaths.has(full) || !ownsEpisodeFiles(full, tasks)) continue;
+      candidates.push({ idx, full, name, dir: scanDir });
+    }
+  }
   for (let offset = 0; offset < candidates.length; offset += 6) {
     const batch = candidates.slice(offset, offset + 6);
     const checked = await Promise.all(batch.map(async item => {
@@ -2793,7 +2933,8 @@ async function scanSeriesEpisodes(seriesId, seriesTitle, tasks, entry) {
     });
   }
   return {
-    dir, dirIdentity, scanFailed, failures, ordered: [...byIndex.values()].sort((a, b) => a.vid_index - b.vid_index),
+    dir, dirs: [...dirIdentities.keys()], dirIdentity, dirIdentities, scanFailed, failures,
+    ordered: [...byIndex.values()].sort((a, b) => a.vid_index - b.vid_index),
   };
 }
 
@@ -2886,8 +3027,10 @@ async function seriesEpisodesData(seriesId, { withUrls = true } = {}) {
             && hasCompleteTaskFile(candidate.task)
           : () => {
               try {
-                if (!scan.dirIdentity) return false;
-                validateDirectoryIdentity(scan.dirIdentity, candidate.path);
+                // 任务可能落在任一 Season 子目录，取它所在目录的身份。
+                const identity = scan.dirIdentities?.get(path.dirname(candidate.path)) || scan.dirIdentity;
+                if (!identity) return false;
+                validateDirectoryIdentity(identity, candidate.path);
                 return isRegularFile(candidate.path);
               } catch (_) { return false; }
             };
@@ -2928,6 +3071,9 @@ function collectSeriesEpisodeFiles(seriesId, seriesTitle) {
     (t) => t.hongguoInfo && String(t.hongguoInfo.series_id) === sid && t.savePath
   );
   const dir = resolveSeriesDir(sid, seriesTitle, tasks);
+  // 多季时一个剧会散在 /<剧名>/Season 01、Season 02 … 多个目录，扫描要覆盖全部。
+  const dirs = episodeScanDirs(dir);
+  const dirSet = new Set(dirs);
 
   const byIndex = new Map();
   const exists = (p) => {
@@ -2948,16 +3094,18 @@ function collectSeriesEpisodeFiles(seriesId, seriesTitle) {
   // 2) 目录扫描兜底：把目录里符合命名规律的剧集文件按集号补进来。
   //    不依赖「已登记的分集」——磁盘上可能存在没有任务记录的孤儿文件
   //    （跨会话下载、任务被清理等），这些同样应该合并进去。
-  const sharedDirectory = dir && (downloadTasks.some(task => String(task.hongguoInfo?.series_id) !== sid && task.savePath && path.dirname(task.savePath) === dir)
-    || mergeTasks.some(task => String(task.seriesId) !== sid && task.output && path.dirname(task.output) === dir));
+  const sharedDirectory = dir && (downloadTasks.some(task => String(task.hongguoInfo?.series_id) !== sid && task.savePath && dirSet.has(path.dirname(task.savePath)))
+    || mergeTasks.some(task => String(task.seriesId) !== sid && task.output && dirSet.has(path.dirname(task.output))))
+    // 同名剧共用同一剧根目录也算共用：文件名无法区分归属。
+    || (dir && seriesRegistry.some(series => String(series.series_id) !== sid && seriesRootDir(path.dirname(dir), series.series_id, series.series_title) === dir));
   const registeredPaths = new Set([...downloadTasks.map(task => task.savePath), ...mergeTasks.map(task => task.output)].filter(Boolean));
   const episodePaths = new Set(tasks.map(task => task.savePath).filter(file => ownsEpisodeFiles(file, tasks)));
   const episodeNames = new Map();
   const formats = new Set([getCurrentSettings().name_format, '剧名S季E集数', '剧名 集数', '剧名 集数 标题', '剧名']);
   const entry = seriesRegistry.find(series => String(series.series_id) === sid);
   // 同名档案共用目录时，文件名无法证明归属，只信明确任务记录。
-  const ambiguousTitle = sharedDirectory && (seriesRegistry.some(series => String(series.series_id) !== sid && sanitizeFolderName(series.series_title) === sanitizeFolderName(seriesTitle))
-    || downloadTasks.some(task => String(task.hongguoInfo?.series_id) !== sid && task.savePath && path.dirname(task.savePath) === dir && sanitizeFolderName(task.hongguoInfo?.series_title || '') === sanitizeFolderName(seriesTitle)));
+  const ambiguousTitle = sharedDirectory && (seriesRegistry.some(series => String(series.series_id) !== sid && seriesFolderTitle(series.series_title) === seriesFolderTitle(seriesTitle))
+    || downloadTasks.some(task => String(task.hongguoInfo?.series_id) !== sid && task.savePath && dirSet.has(path.dirname(task.savePath)) && seriesFolderTitle(task.hongguoInfo?.series_title || '') === seriesFolderTitle(seriesTitle)));
   if (!ambiguousTitle) for (const episode of entry?.episodes || []) {
     for (const name_format of formats) {
       if (sharedDirectory && !/剧名|\bseries_title\b/.test(name_format || '')) continue;
@@ -2965,26 +3113,35 @@ function collectSeriesEpisodeFiles(seriesId, seriesTitle) {
     }
   }
   let names = [], scanFailed = 0, dirIdentity = null;
-  if (dir) {
+  const dirIdentities = new Map();
+  const namesByDir = new Map();
+  for (const scanDir of dirs) {
     try {
-      const stat = fs.lstatSync(dir);
+      const stat = fs.lstatSync(scanDir);
       if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error();
-      dirIdentity = readDirectoryIdentity(dir);
-      names = fs.readdirSync(dir);
+      dirIdentities.set(scanDir, readDirectoryIdentity(scanDir));
+      if (scanDir === dir) dirIdentity = dirIdentities.get(scanDir);
+      const listing = fs.readdirSync(scanDir);
+      namesByDir.set(scanDir, listing);
+      names.push(...listing);
     } catch (_) { scanFailed = 1; }
-    for (const name of episodeNames.keys()) {
-      const full = path.join(dir, name);
-      if (ownsEpisodeFiles(full, tasks)) episodePaths.add(full);
-    }
-    for (const n of names) {
-      if (!/\.mp4$/i.test(n) || n.includes('合集')) continue;
-      // Unregistered files must match a known naming template exactly. A bare
-      // numeric suffix is not proof that the file belongs to this series.
-      const idx = episodeNames.get(n) || 0;
-      if (!idx || byIndex.has(idx)) continue;
-      const full = path.join(dir, n);
-      if (registeredPaths.has(full) || !ownsEpisodeFiles(full, tasks)) continue;
-      if (exists(full)) byIndex.set(idx, { vid_index: idx, path: full, filename: n });
+  }
+  if (dir) {
+    for (const scanDir of namesByDir.keys()) {
+      for (const name of episodeNames.keys()) {
+        const full = path.join(scanDir, name);
+        if (ownsEpisodeFiles(full, tasks)) episodePaths.add(full);
+      }
+      for (const n of namesByDir.get(scanDir)) {
+        if (!/\.mp4$/i.test(n) || n.includes('合集')) continue;
+        // Unregistered files must match a known naming template exactly. A bare
+        // numeric suffix is not proof that the file belongs to this series.
+        const idx = episodeNames.get(n) || 0;
+        if (!idx || byIndex.has(idx)) continue;
+        const full = path.join(scanDir, n);
+        if (registeredPaths.has(full) || !ownsEpisodeFiles(full, tasks)) continue;
+        if (exists(full)) byIndex.set(idx, { vid_index: idx, path: full, filename: n });
+      }
     }
   }
   for (const episode of byIndex.values()) episodePaths.add(episode.path);
@@ -2996,19 +3153,21 @@ function collectSeriesEpisodeFiles(seriesId, seriesTitle) {
   const mergedPaths = new Set(mergeTasks.filter(task => String(task.seriesId) === sid && task.output && !foreignOutputs.has(task.output)
     && !downloadTasks.some(download => download.savePath === task.output)).map(task => task.output));
   const concatPaths = new Set();
-  if (dir && !sharedDirectory) {
-    const safeTitle = sanitizeFolderName(seriesTitle);
-    for (const name of names) {
-      const full = path.join(dir, name);
-      if (!safeTitle || foreignOutputs.has(full) || downloadTasks.some(task => task.savePath === full)) continue;
-      const stem = name.replace(/(?: \(\d+\))?\.mp4$/, '');
-      if (name.endsWith('.mp4') && (stem === `${safeTitle}_合集` || stem === `${safeTitle} 合集`)) mergedPaths.add(full);
-      if (name === `${safeTitle}.ffconcat.txt`) concatPaths.add(full);
+  if (!sharedDirectory) {
+    const safeTitle = seriesFolderTitle(seriesTitle);
+    for (const [scanDir, listing] of namesByDir) {
+      for (const name of listing) {
+        const full = path.join(scanDir, name);
+        if (!safeTitle || foreignOutputs.has(full) || downloadTasks.some(task => task.savePath === full)) continue;
+        const stem = name.replace(/(?: \(\d+\))?\.mp4$/, '');
+        if (name.endsWith('.mp4') && (stem === `${safeTitle}_合集` || stem === `${safeTitle} 合集`)) mergedPaths.add(full);
+        if (name === `${safeTitle}.ffconcat.txt`) concatPaths.add(full);
+      }
     }
   }
 
   return {
-    dir, dirIdentity, sharedDirectory, episodeNames, episodePaths, temporaryPaths, mergedPaths, concatPaths, scanFailed,
+    dir, dirs, dirIdentity, dirIdentities, sharedDirectory, episodeNames, episodePaths, temporaryPaths, mergedPaths, concatPaths, scanFailed,
     downloadTemporaries:tasks.flatMap(task => taskTemporaryRecords(task).map(record => ({ task, record }))),
     ordered: [...byIndex.values()].sort((a, b) => a.vid_index - b.vid_index),
   };
@@ -3054,7 +3213,7 @@ ipcMain.handle('merge-series', async (event, seriesId, outputName, options) => {
       if (mergeTasks.some(t => t.status === 'running')) return { success: false, error: '已有合并任务正在运行，请等待完成或先取消' };
     }
     const outDir = dir || path.dirname(ordered[0].path);
-    const baseName = outputName && String(outputName).trim() ? sanitizeFolderName(outputName) : `${sanitizeFolderName(seriesTitle)}_合集`;
+    const baseName = outputName && String(outputName).trim() ? sanitizeFolderName(outputName) : `${seriesFolderTitle(seriesTitle)}_合集`;
     if (!baseName || baseName === '.' || baseName === '..') return { success: false, error: '请输入有效输出名称' };
     let output = path.join(outDir, `${baseName}.mp4`);
     for (let number = 2; fs.existsSync(output); number++) output = path.join(outDir, `${baseName} (${number}).mp4`);
@@ -4457,20 +4616,48 @@ async function enqueueEpisodes({ seriesId, seriesTitle, episodes, cover, quality
     throw new Error('该剧正在下载到其他位置，请先暂停下载，再选择新的保存文件夹');
   const root = (settings.root && String(settings.root).trim()) ? String(settings.root).trim() : app.getPath('downloads');
   const cleanSeriesTitle = sanitizeFolderName(seriesTitle) || '红果短剧';
-  const downloadDir = nasDestination ? nasDestination.directory : seriesDownloadDir(root, seriesId, cleanSeriesTitle);
-  if (!nasDestination) fs.mkdirSync(downloadDir, { recursive: true });
-  const directoryIdentity = nasDestination ? null : readDirectoryIdentity(downloadDir);
+  // 有季号的剧按季分目录：/<剧名>/Season NN/。
+  // 同一批里可能混多个季（如批量下载整个家族），所以目录跟着每一集自己的季号走。
+  const seasonOf = ep => {
+    const explicit = Number(ep?.season);
+    return explicit > 0 ? explicit : episodeFilename.seasonParts(seriesTitle).season;
+  };
+  const dirFor = ep => nasDestination ? nasDestination.directory
+    : seriesDownloadDir(root, seriesId, seriesTitle, seasonOf(ep));
+  const downloadDir = nasDestination ? nasDestination.directory : dirFor(episodes[0]);
+  if (!nasDestination) {
+    fs.mkdirSync(seriesRootDir(root, seriesId, seriesTitle), { recursive: true });
+    for (const ep of episodes) fs.mkdirSync(dirFor(ep), { recursive: true });
+  }
+  const rootIdentity = nasDestination ? null : readDirectoryIdentity(downloadDir);
+  const identityByDir = new Map();
+  if (!nasDestination) {
+    for (const ep of episodes) {
+      const dir = dirFor(ep);
+      if (identityByDir.has(dir)) continue;
+      try { identityByDir.set(dir, readDirectoryIdentity(dir)); } catch (_) {}
+    }
+  }
   let metadataWarning = '';
-  if (!nasDestination && settings.download_metadata === true) {
+  if (!nasDestination) {
+    const seriesRoot = seriesRootDir(root, seriesId, seriesTitle);
+    // 封面始终保存为 poster.jpg（用户要求），放在剧根目录，不分季。
     try {
-      const entry = seriesRegistry.find(item => String(item.series_id) === String(seriesId));
-      const result = await prepareNasExport({ root: downloadDir, folderName: cleanSeriesTitle,
-        series: entry || { series_id: seriesId, series_title: seriesTitle, cover: cover || episodes[0]?.cover || '' } });
-      metadataWarning = result.warnings.join('；');
-    } catch (_) { metadataWarning = '整剧封面或简介未能保存，视频下载不受影响；检查目录后可重新提交补齐'; }
+      metadataWarning = await ensureSeriesPoster(seriesRoot, cover || episodes[0]?.cover || '');
+    } catch (_) { metadataWarning = '封面未能保存，视频下载不受影响'; }
+    // tvshow.nfo / 简介.txt 仍然只写一次：剧根下已有就跳过，
+    // 因为多季共用同一个剧名目录，再调 prepareNasExport 会被剧号唯一校验拦下。
+    if (!fs.existsSync(path.join(seriesRoot, 'tvshow.nfo'))) {
+      try {
+        const entry = seriesRegistry.find(item => String(item.series_id) === String(seriesId));
+        const result = await prepareNasExport({ root: seriesRoot, folderName: seriesFolderTitle(seriesTitle),
+          series: entry || { series_id: seriesId, series_title: seriesTitle, cover: cover || episodes[0]?.cover || '' } });
+        metadataWarning = [metadataWarning, ...result.warnings].filter(Boolean).join('；');
+      } catch (_) { /* 资料写入失败不影响视频下载 */ }
+    }
   }
 
-  if (directoryIdentity) validateDirectoryIdentity(directoryIdentity, path.join(downloadDir, 'directory-check'));
+  if (rootIdentity) validateDirectoryIdentity(rootIdentity, path.join(downloadDir, 'directory-check'));
   const batchId = 'hongguobatch_' + randomUUID();
   const firstCover = cover || (episodes[0] && episodes[0].cover) || '';
 
@@ -4490,9 +4677,10 @@ async function enqueueEpisodes({ seriesId, seriesTitle, episodes, cover, quality
     const epIndexStr = String(ep.vid_index).padStart(3, '0');
     // 命名用原始 seriesTitle（不 sanitize）：季号要从「凡人百世书第七季」里解析出来，
     // 传 cleanSeriesTitle 的话季后缀早被洗掉了，会永远写 S01。
-    // 目录名仍用 cleanSeriesTitle，保持下载目录稳定。
     const filename = nasDestination ? nasEpisodeFilename(nasDestination, ep) : uniqueEpisodeFilename(settings, seriesTitle, ep);
-    const finalPath = path.join(downloadDir, filename);
+    const epDir = dirFor(ep);
+    const finalPath = path.join(epDir, filename);
+    const episodeDirectoryIdentity = nasDestination ? null : identityByDir.get(epDir) || null;
 
     // 已有同一集在队列/已完成，避免重复建任务
     const dup = downloadTasks.find(
@@ -4517,6 +4705,25 @@ async function enqueueEpisodes({ seriesId, seriesTitle, episodes, cover, quality
           delete dup.error;
           downloadQueue = downloadQueue.filter(task => task !== dup);
         }
+      } else if (dup.savePath !== finalPath && !runningDownloads.has(dup.id) && dup.status !== 'downloading') {
+        // 旧布局（剧名-剧号 平铺）升上来时把已完成任务迁到 Season NN 目录，
+        // 文件本身不动，只改登记位置，避免同一集在列表里分裂成两条。
+        const previousPath = dup.savePath;
+        dup.savePath = finalPath;
+        dup.customDir = epDir;
+        dup.filename = filename;
+        if (episodeDirectoryIdentity) dup.directoryIdentity = episodeDirectoryIdentity;
+        if (previousPath && previousPath !== finalPath && dup.status === 'completed') {
+          try {
+            if (fs.existsSync(previousPath) && !fs.existsSync(finalPath)) {
+              fs.mkdirSync(epDir, { recursive: true });
+              fs.renameSync(previousPath, finalPath);
+            }
+          } catch (_) {
+            // 迁移失败就保留旧路径，不影响下载
+            if (dup.savePath === finalPath) { dup.savePath = previousPath; dup.customDir = path.dirname(previousPath); }
+          }
+        }
       }
       // 已停止或失败的重新入队
       if (dup.status === 'stopped' || dup.status === 'failed' || (dup.status === 'completed' && !hasCompleteTaskFile(dup))) {
@@ -4540,7 +4747,7 @@ async function enqueueEpisodes({ seriesId, seriesTitle, episodes, cover, quality
       batchId,
       batchInfo,
       savePath: finalPath,
-      customDir: downloadDir,
+      customDir: epDir,
       title: `《${cleanSeriesTitle}》第${epIndexStr}集${ep.title ? ' ' + ep.title : ''}`,
       filename,
       platform: 'hongguo',
@@ -4548,7 +4755,7 @@ async function enqueueEpisodes({ seriesId, seriesTitle, episodes, cover, quality
       downloadQuality,
       ...(metadataWarning ? { metadataWarning } : {}),
       ...(nasDestination ? { nasDestination } : {}),
-      ...(directoryIdentity ? { directoryIdentity } : {}),
+      ...(episodeDirectoryIdentity ? { directoryIdentity: episodeDirectoryIdentity } : {}),
       status: nasReady.has(String(ep.vid)) ? 'completed' : 'pending',
       progress: nasReady.has(String(ep.vid)) ? 100 : 0,
       ...(nasReady.has(String(ep.vid)) ? { endTime: Date.now(), fileIdentity: readFileIdentity(finalPath) } : {}),
@@ -4622,6 +4829,8 @@ ipcMain.handle('download-series-to-nas', async (_event, seriesId, quality, optio
       buttonLabel: '保存到此目录', properties: ['openDirectory'],
     });
     if (selection.canceled || !selection.filePaths?.[0]) return { success: false, canceled: true };
+    // NAS 目录沿用「剧名-hash」：同名不同剧不会撞到同一个文件夹。
+    // 分集文件名仍是完整剧名_S季E集，hash 只在目录层。
     const folderName = `${sanitizeFolderName(entry.series_title) || '未命名短剧'}-${createHash('sha256').update(sid).digest('hex').slice(0, 12)}`;
     const { destination, warnings } = await prepareNasExport({ root: selection.filePaths[0], folderName, series: entry,
       createFolder: options.createFolder === true });
@@ -5117,7 +5326,17 @@ async function deleteSeriesFiles(seriesId, options) {
       } catch (_) { failed++; }
     }
     // 只移除本剧空目录；未知文件与仍在下载的临时文件会使目录保留。
-    try { checkCurrent(); if (dir && fs.existsSync(dir) && fs.readdirSync(dir).length === 0) fs.rmdirSync(dir); } catch (_) {}
+    // 多季时每季一个 Season NN，清完后逐个收尾，剧根空了也一并移除。
+    try {
+      checkCurrent();
+      for (const scanDir of [files.dirs, dir].flat().filter(Boolean)) {
+        if (scanDir && fs.existsSync(scanDir) && fs.readdirSync(scanDir).length === 0) fs.rmdirSync(scanDir);
+      }
+      if (dir) {
+        const root = seriesRootFromDirectory(dir);
+        if (root && fs.existsSync(root) && fs.readdirSync(root).length === 0) fs.rmdirSync(root);
+      }
+    } catch (_) {}
     try { removeFinishedRecords(sid, cancelledRetries); }
     catch (error) { return { success: false, count, freed, failed, error: `文件清理已执行；任务记录保存失败，原记录已保留：${error.message}${cancelledRetries ? '；自动重试取消状态未保存' : ''}` }; }
     const warning = [temporary.warning, fileWarning, unowned.length ? '部分文件缺少可验证的下载身份，已保留文件和任务记录' : '']
@@ -5142,7 +5361,7 @@ async function deleteEpisodeFile(seriesId, vidIndex, validateBeforeDelete) {
     const entry = seriesRegistry.find(item => String(item.series_id) === sid);
     const scanned = collectSeriesEpisodeFiles(sid, entry?.series_title || '');
     const paths = [...tasks.map(task => task.savePath), ...scanned.ordered.filter(episode => episode.vid_index === idx).map(episode => episode.path),
-      ...(scanned.dir ? [...scanned.episodeNames].filter(([, index]) => index === idx).map(([name]) => path.join(scanned.dir, name)) : [])];
+      ...[...(scanned.dirs || [scanned.dir]).filter(Boolean)].flatMap(scanDir => [...scanned.episodeNames].filter(([, index]) => index === idx).map(([name]) => path.join(scanDir, name)))];
     const ownedPaths = paths.filter(file => {
       const baseFile = file.replace(/\.enc\.tmp(?:\.decoded)?$/, '');
       return ownsRecordedMediaFile(baseFile) || episodeFileFamilyExists(baseFile);
@@ -5258,7 +5477,7 @@ ipcMain.handle('get-storage-usage', async () => {
         unverifiedItems += state.unverifiedItems;
         unverifiedBytes = state.unverifiedBytes === null || unverifiedBytes === null ? null : unverifiedBytes + state.unverifiedBytes;
       }
-      for (const directory of new Set([owned.dir, ...downloadTasks.filter(task => String(task.hongguoInfo?.series_id) === target.series_id)
+      for (const directory of new Set([...(owned.dirs || []), owned.dir, ...downloadTasks.filter(task => String(task.hongguoInfo?.series_id) === target.series_id)
         .map(task => task.savePath && path.dirname(task.savePath))].filter(Boolean))) {
         for (const file of untrackedTemporaryDirectories(directory)) if (!seenTemporaries.has(file)) {
           seenTemporaries.add(file); unverifiedItems++; unverifiedBytes = null;

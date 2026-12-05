@@ -9,7 +9,7 @@ import {transformSync} from 'esbuild';
 const code=transformSync(fs.readFileSync(new URL('../DownloadManager.jsx',import.meta.url),'utf8'),{loader:'jsx',format:'cjs'}).code;
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 
-function harness(api,{tasks=[],mergeTasks=[],active=false}={}){
+function harness(api,{tasks=[],mergeTasks=[],active=false,defaultView='episodes'}={}){
  let cursor=0, tree;const slots=[],effects=[],timers=[];
  const react={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat(Infinity)}),useState(initial){const at=cursor++;if(!(at in slots))slots[at]=initial;return[slots[at],value=>slots[at]=value];},useRef(initial){const at=cursor++;return slots[at]||=( {current:initial} );},useEffect(effect,deps){const at=cursor++,previous=slots[at];if(!previous||deps.some((value,index)=>value!==previous.deps[index])){previous?.cleanup?.();slots[at]={deps};effects.push(()=>slots[at].cleanup=effect());}},useCallback:fn=>fn,useMemo:fn=>fn()};
  const icon=props=>({type:'icon',props:props||{},children:[]});
@@ -19,7 +19,7 @@ function harness(api,{tasks=[],mergeTasks=[],active=false}={}){
  const untrack=id=>{timers.splice(timers.findIndex(timer=>timer.id===id)>>>0,1);clearTimeout(id);clearInterval(id);};
  vm.runInNewContext(code,{module,exports:module.exports,require,window:{electronAPI:api,addEventListener(){},removeEventListener(){}},document:{addEventListener(){},removeEventListener(){}},setTimeout:(fn,delay)=>tracked(fn,delay),clearTimeout:untrack,setInterval:(fn,delay)=>tracked(fn,delay,true),clearInterval:untrack});
  slots[0]=tasks;slots[8]=mergeTasks;
- const render=()=>{cursor=0;tree=module.exports.default({active});while(effects.length)effects.shift()();};
+ const render=()=>{cursor=0;tree=module.exports.default({active,defaultView});while(effects.length)effects.shift()();};
  const find=(predicate,root=tree)=>{let match;const visit=node=>{if(!node||typeof node!=='object'||match)return;if(predicate(node))match=node;node.children?.forEach(visit);};visit(root);return match;};
  const findButton=label=>find(node=>node.type==='button'&&node.children.includes(label));
  const findTitled=(title,scopeClass)=>find(node=>node.props?.className?.includes?.(scopeClass)&&node.type==='button'&&node.props.title===title)||(()=>{

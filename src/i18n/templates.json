@@ -179,5 +179,17 @@
   "搜索「{0}」没有结果，换一个搜索词再试": "No results for \"{0}\" — try another keyword",
   "搜索「{0}」{1} 部，首部返回 {2} 集": "Searched \"{0}\": {1} dramas, first returned {2} episodes",
   "CDN 可下载（{0}），取到 {1} 字节{2}": "CDN reachable ({0}), fetched {1} bytes{2}",
-  "检查时间 {0}　·　耗时 {1} ms": "Checked at {0} · took {1} ms"
+  "检查时间 {0}　·　耗时 {1} ms": "Checked at {0} · took {1} ms",
+  "按剧查看": "By drama",
+  "逐集查看": "By episode",
+  "下载视图": "Download view",
+  "缺 {0} 集": "{0} missing",
+  "进行中 {0}": "{0} in progress",
+  "异常 {0}": "{0} problem",
+  "本剧完成度": "Drama completion",
+  "正在读取分集…": "Loading episodes…",
+  "本季已全部下载": "Season fully downloaded",
+  "缺：": "Missing:",
+  "补齐本季": "Fill this season",
+  "来源已锁定": "Locked at source"
 }
