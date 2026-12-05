@@ -624,10 +624,14 @@ function DownloadManager({ onNavigate, active = true, defaultView = 'series' }) 
 
   // 卡片上的「已下/总共」要按档案集数算，所以进页就先把每部剧的分集详情拉回来，
   // 拉过的不重复拉（detailRequests 兼作失败去重，避免请求风暴）。
+  // 一次只并发 3 部，剩下的等前面回来再继续，避免几十部剧同时打网络。
   useEffect(() => {
     if (!active || viewMode !== 'series') return;
+    let started = 0;
     for (const group of familyGroups) {
+      if (started >= 3) break;
       if (familyDetails[group.key] || detailRequests.current.has(group.key)) continue;
+      started++;
       loadFamilyDetail(group);
     }
   }, [active, viewMode, familyGroups, familyDetails, loadFamilyDetail]);
