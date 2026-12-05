@@ -63,6 +63,16 @@ main { max-width: 1280px; min-height: 66vh; padding: 32px 36px 48px; margin: aut
 .detail-empty p { margin-top: 12px; }
 .detail-heading h2 { font-size: 22px; overflow-wrap: anywhere; }
 .detail-heading p { margin-top: 8px; font-size: 12px; }
+/* 分季切换：与桌面端一致的胶囊标签，未上线季用虚线 + SOON。 */
+.season-switch { display: flex; flex-wrap: nowrap; gap: 6px; overflow-x: auto; padding: 2px 2px 10px; margin-top: 14px; scrollbar-width: thin; }
+.season-switch::-webkit-scrollbar { height: 4px; }
+.season-tab { display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto; min-height: 30px; height: 30px; padding: 0 12px; border: 1px solid var(--border); border-radius: 999px; background: #fff; color: var(--muted); font-size: 13px; font-weight: 500; }
+.season-tab:hover:not(:disabled) { background: #f4f2ef; color: #252523; }
+.season-tab.active { background: #fae9e7; border-color: var(--accent); color: #a82c32; font-weight: 600; }
+.season-tab.soon, .season-tab:disabled { color: #9b9892; background: #f7f5f2; border-style: dashed; cursor: not-allowed; }
+.season-tab.active:disabled { cursor: default; opacity: 1; }
+.season-tab-label { font-variant-numeric: tabular-nums; }
+.season-tab-note { font-size: 10px; letter-spacing: .04em; padding: 1px 4px; border-radius: 4px; background: var(--border); color: #8b8883; }
 .selection-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 24px 0 12px; font-size: 13px; }
 .episodes { display: grid; grid-template-columns: repeat(auto-fill, minmax(75px, 1fr)); gap: 8px; max-height: 380px; overflow: auto; padding: 4px; margin: -4px; }
 .episode { position: relative; display: flex; align-items: center; justify-content: center; min-height: 42px; cursor: pointer; }

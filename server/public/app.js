@@ -1,7 +1,7 @@
 'use strict';
 
 const $ = (id) => document.getElementById(id);
-const state = { token: '', session: 0, page: 1, query: '', series: null, tasks: [], selected: new Set(), merging: new Set(), timer: null, refreshing: false, downloading: false, mergePending: false, detailRequest: 0, searchRequest: 0 };
+const state = { token: '', session: 0, page: 1, query: '', series: null, tasks: [], selected: new Set(), merging: new Set(), timer: null, refreshing: false, downloading: false, mergePending: false, detailRequest: 0, searchRequest: 0, switching: '' };
 const pending = new Set();
 const statusNames = { queued: '等待中', running: '进行中', completed: '已完成', failed: '失败', cancelled: '已取消', interrupted: '已中断' };
 
@@ -71,6 +71,7 @@ function disconnect(message = '') {
   state.mergePending = false;
   state.detailRequest += 1;
   state.searchRequest += 1;
+  state.switching = '';
   $('app').hidden = true;
   $('login').hidden = false;
   $('token').value = '';
@@ -79,6 +80,8 @@ function disconnect(message = '') {
   $('results').replaceChildren();
   $('tasks').replaceChildren();
   $('episodes').replaceChildren();
+  $('season-switch').replaceChildren();
+  $('season-switch').hidden = true;
   $('detail-content').hidden = true;
   $('detail-empty').hidden = false;
   $('detail-empty').replaceChildren(element('h2', '选择一部短剧'), element('p', '查看分集，再选择保存到 NAS 的内容。'));
@@ -202,6 +205,8 @@ async function loadSeries(id) {
   const session = state.session;
   state.series = null;
   state.selected.clear();
+  $('season-switch').hidden = true;
+  $('season-switch').replaceChildren();
   $('detail-content').hidden = true;
   $('detail-empty').hidden = false;
   $('detail-empty').replaceChildren(element('p', '正在读取分集…'));
@@ -214,6 +219,7 @@ async function loadSeries(id) {
     if (!episodes.length) throw new Error('这部剧暂未提供可下载分集，请稍后重试。');
     $('detail-title').textContent = state.series.series_title || '未命名剧集';
     $('episode-total').textContent = `共 ${episodes.length} 集 · 选择需要下载的分集`;
+    renderSeasons(state.series);
     $('episodes').replaceChildren();
     for (const episode of episodes) {
       const label = element('label', undefined, 'episode');
@@ -248,8 +254,62 @@ async function loadSeries(id) {
   }
 }
 
-function updateSelection() {
-  $('selection-count').textContent = `已选 ${state.selected.size} 集`;
+// 分季切换：红果把每一季做成独立的 series，服务端给出 album.seasons 权威列表。
+// 单季不显示切换条；未上线的季显示 SOON 且不可点；全部上线时末尾补一个 SOON 占位，
+// 让「下一季迟早会来」这件事在界面上可见——与 PC 端保持一致。
+function renderSeasons(series) {
+  const rows = Array.isArray(series?.seasons) ? series.seasons : [];
+  const box = $('season-switch');
+  box.replaceChildren();
+  if (rows.length < 2) { box.hidden = true; return; }
+  for (const row of rows) {
+    const current = String(row.series_id) === String(series.series_id);
+    const available = row.available === true;
+    // PC 端用不补零的 S1/S2/S5；这里必须一致，否则同一部剧两边看到的标签不同。
+    const label = `S${Number(row.index) || 1}`;
+    const busy = Boolean(state.switching) && String(state.switching) === String(row.series_id);
+    const tab = element('button', undefined, `season-tab${current ? ' active' : ''}${available ? '' : ' soon'}`);
+    tab.type = 'button';
+    tab.setAttribute('role', 'tab');
+    tab.setAttribute('aria-selected', String(current));
+    tab.disabled = current || !available || Boolean(state.switching);
+    tab.title = available
+      ? (row.title ? `${row.title} · 共 ${row.episode_count} 集` : label)
+      : `${row.title || label} · 即将上线`;
+    tab.append(element('span', label, 'season-tab-label'));
+    if (busy) tab.append(element('span', '…', 'season-tab-note'));
+    if (!available) tab.append(element('span', 'SOON', 'season-tab-note'));
+    tab.addEventListener('click', () => switchSeason(row));
+    box.append(tab);
+  }
+  if (!rows.some(row => row.available !== true)) {
+    const soon = element('button', undefined, 'season-tab soon');
+    soon.type = 'button';
+    soon.disabled = true;
+    soon.title = '下一季尚未上线';
+    soon.append(element('span', 'SOON', 'season-tab-label'));
+    box.append(soon);
+  }
+  box.hidden = false;
+}
+
+async function switchSeason(row) {
+  if (!row || row.available !== true || state.switching) return;
+  const session = state.session;
+  state.switching = String(row.series_id);
+  for (const tab of $('season-switch').querySelectorAll('button')) tab.disabled = true;
+  notice('');
+  try {
+    await loadSeries(row.series_id);
+  } finally {
+    if (session === state.session) {
+      state.switching = '';
+      if (state.series) renderSeasons(state.series);
+    }
+  }
+}
+
+function updateSelection() {  $('selection-count').textContent = `已选 ${state.selected.size} 集`;
   $('download').disabled = state.downloading || !state.selected.size || !state.series;
   $('download').textContent = state.downloading ? '正在提交…' : state.selected.size ? `下载选中 ${state.selected.size} 集` : '下载选中分集';
 }

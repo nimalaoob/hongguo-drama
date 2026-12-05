@@ -52,19 +52,37 @@ async function series(id) {
     seen.add(vid); return { vid, vid_index: index + 1, title: String(episode.title || '') };
   });
   if (Number(result.total) && Number(result.total) !== episodes.length) throw fail('剧集目录不完整', 502);
+  const seasons = await seasonsOf(id);
+  const current = seasons.list.find(item => item.series_id === id);
+  // 季名常带「第N季」后缀；目录名统一用不带季号的基础剧名，多季才归在同一个文件夹。
+  const base = seasons.base || String(result.series_title || '');
   return { series_id: id, series_title: String(result.series_title || '未命名短剧'), cover: String(result.cover || ''), total: episodes.length, episodes,
-    season: await seasonOf(id) };
+    season: current ? current.index : 1,
+    base_title: base || String(result.series_title || '未命名短剧'),
+    // 分季是红果独有的父子关系；拿不到就只返回当前这一季，前端不显示切换条。
+    seasons: seasons.list, season_source: seasons.source };
 }
-// 季号只用于目录归类；查不到就按第 1 季，不能让分季信息拖垮下载。
-async function seasonOf(id) {
-  if (typeof hongguo.fetchSeriesSeasons !== 'function') return 1;
+// 分季只用于切换与目录归类；查不到就只认当前这一季，不能让分季信息拖垮下载。
+async function seasonsOf(id) {
+  const fallback = { list: [{ index: 1, series_id: String(id), title: '', episode_count: 0, available: true }], source: 'none', base: '' };
+  if (typeof hongguo.fetchSeriesSeasons !== 'function') return fallback;
   try {
     const data = await hongguo.fetchSeriesSeasons(id, { deadline: Date.now() + 12000 });
-    const list = Array.isArray(data?.seasons) ? data.seasons : [];
-    const hit = list.find(item => String(item.series_id) === String(id));
-    const index = Number(hit?.index);
-    return Number.isSafeInteger(index) && index > 0 ? index : 1;
-  } catch { return 1; }
+    const list = (Array.isArray(data?.seasons) ? data.seasons : [])
+      .map(row => ({
+        index: Number(row?.index) > 0 ? Number(row.index) : 0,
+        series_id: String(row?.series_id || ''),
+        title: String(row?.title || '').trim(),
+        episode_count: Number(row?.episode_count) > 0 ? Number(row.episode_count) : 0,
+        // 没有集数就是还没上线，界面显示 SOON。
+        available: row?.available === true || Number(row?.episode_count) > 0,
+      }))
+      .filter(row => Number.isSafeInteger(row.index) && row.index > 0 && /^\d{1,30}$/.test(row.series_id))
+      .sort((a, b) => a.index - b.index);
+    if (!list.length) return fallback;
+    // base 是不带季号的基础剧名：多季共用同一个目录，否则每季会各自建一个文件夹。
+    return { list, source: 'openhongguo', base: String(data?.base_title || '').trim() };
+  } catch { return fallback; }
 }
 async function download(task, store, signal, update) {
   throwIfAborted(signal);

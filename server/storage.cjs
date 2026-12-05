@@ -117,7 +117,9 @@ class Storage {
     this.checkRoot();
     const legacy = this.legacyDirectory(task);
     if (legacy) return this.ensureDirectory(legacy);
-    const series = this.ensureDirectory(path.join(this.root, seriesFolder(task.seriesTitle)));
+    // 多季时每季的标题常带「第N季」；统一用基础剧名，季号只进 Season NN，
+    // 否则季一多就会变成多个互不相干的顶层文件夹。
+    const series = this.ensureDirectory(path.join(this.root, seriesFolder(task.seriesBase || task.seriesTitle)));
     return this.ensureDirectory(path.join(series, seasonFolder(task.season)));
   }
   artifactPath(task) {
@@ -127,9 +129,10 @@ class Storage {
       const legacyName = task.type === 'merge' ? `合并_${task.id}.mp4` : `第${String(task.episodeIndex).padStart(3, '0')}集_${task.id}.mp4`;
       return path.join(dir, legacyName);
     }
+    const base = safeTitle(task.seriesBase || task.seriesTitle);
     const name = task.type === 'merge'
-      ? `${safeTitle(task.seriesTitle)}_S${String(seasonNumber(task.season)).padStart(2, '0')}_合集.mp4`
-      : episodeFileName(task.seriesTitle, task.season, task.episodeIndex, task.quality);
+      ? `${base}_S${String(seasonNumber(task.season)).padStart(2, '0')}_合集.mp4`
+      : episodeFileName(base, task.season, task.episodeIndex, task.quality);
     return path.join(dir, name);
   }
   output(task) {
@@ -196,8 +199,8 @@ class Storage {
     return queued.length;
   }
   publicTask(task) {
-    const { id, type, seriesId, seriesTitle, episodeTitle, episodeIndex, season, status, progress, error, createdAt, updatedAt, quality } = task;
-    return { id, type, seriesId, seriesTitle, episodeTitle, episodeIndex, season, status, progress, error, createdAt, updatedAt, quality,
+    const { id, type, seriesId, seriesTitle, seriesBase, episodeTitle, episodeIndex, season, status, progress, error, createdAt, updatedAt, quality } = task;
+    return { id, type, seriesId, seriesTitle, seriesBase, episodeTitle, episodeIndex, season, status, progress, error, createdAt, updatedAt, quality,
       ...(status === 'completed' ? { file: path.relative(this.root, this.artifact(task).file) } : {}) };
   }
   save() {

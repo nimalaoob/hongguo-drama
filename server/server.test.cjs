@@ -202,3 +202,21 @@ test('startup removes stale download staging directories only', () => {
   assert.equal(fs.existsSync(userDir), true);
   fs.rmSync(root, { recursive: true, force: true });
 });
+
+test('multi-season episodes share one base-title folder and one Season NN each', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hongguo-season-layout-'));
+  const store = new Storage(path.join(root, 'data'), path.join(root, 'downloads'));
+  // 第 1 季和第 2 季的剧名不同，但基础剧名相同。
+  const s1 = makeTask({ type: 'download', seriesId: '123', seriesTitle: '示例剧', seriesBase: '示例剧', vid: '456', episodeIndex: 1, quality: 'auto', season: 1 });
+  const s2 = makeTask({ type: 'download', seriesId: '999', seriesTitle: '示例剧 第2季', seriesBase: '示例剧', vid: '888', episodeIndex: 1, quality: 'auto', season: 2 });
+  store.add([s1, s2]);
+  const d1 = store.directory(s1), d2 = store.directory(s2);
+  // 两季必须落在同一个基础剧名目录下，季号只体现在 Season NN 子目录。
+  assert.equal(path.dirname(d1), path.dirname(d2), '两季共享同一个剧名目录');
+  assert.equal(path.basename(d1), 'Season 01');
+  assert.equal(path.basename(d2), 'Season 02');
+  assert.equal(path.basename(path.dirname(d1)), '示例剧');
+  // 文件名用基础剧名，避免同一集出现两个剧名前缀。
+  assert.equal(path.basename(store.artifactPath(s1)), '示例剧_S01E001.mp4');
+  assert.equal(path.basename(store.artifactPath(s2)), '示例剧_S02E001.mp4');
+});

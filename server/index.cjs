@@ -140,7 +140,7 @@ function createApp({ token, dataRoot, downloadRoot, media = defaultMedia, search
               store.update(existing, { status: 'queued', progress: 0, error: '', artifact: null });
             }
           }
-          const task = existing || makeTask({ type: 'download', seriesId: detail.series_id, seriesTitle: detail.series_title, vid: episode.vid, episodeIndex: episode.vid_index, episodeTitle: episode.title, quality, season: detail.season });
+          const task = existing || makeTask({ type: 'download', seriesId: detail.series_id, seriesTitle: detail.series_title, seriesBase: detail.base_title, vid: episode.vid, episodeIndex: episode.vid_index, episodeTitle: episode.title, quality, season: detail.season });
           tasks.push(task); if (!existing) added.push(task);
         }
         if (added.length) store.add(added);
@@ -158,7 +158,7 @@ function createApp({ token, dataRoot, downloadRoot, media = defaultMedia, search
             throw error;
           }
         }
-        const task = makeTask({ type: 'merge', seriesId: first.seriesId, seriesTitle: first.seriesTitle, season: first.season, taskIds: inputs.map(input => input.id) });
+        const task = makeTask({ type: 'merge', seriesId: first.seriesId, seriesTitle: first.seriesTitle, seriesBase: first.seriesBase, season: first.season, taskIds: inputs.map(input => input.id) });
         store.add([task]); send(202, { success: true, task: store.publicTask(task) }); if (autoStart) drain(); return;
       }
       const action = /^\/api\/tasks\/([a-f0-9-]{36})\/(retry|cancel)$/.exec(route);
