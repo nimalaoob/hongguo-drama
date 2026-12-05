@@ -81,6 +81,7 @@ jobs:
         if: ${{ !inputs.build_only && (github.event_name == 'push' || inputs.push == true) }}
         env:
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          DOCKERHUB_USERNAME: chensict
         run: |
           if [ -z "$DOCKERHUB_TOKEN" ]; then
             echo '缺少仓库 Secret DOCKERHUB_TOKEN，无法推送镜像。' >&2
