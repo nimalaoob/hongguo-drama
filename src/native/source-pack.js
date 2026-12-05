@@ -25,8 +25,8 @@ function publicKey(base64) {
 }
 
 const SOURCE_PACK_KEYS = Object.freeze({
-  [ACTIVE_KEY_ID]: publicKey('MCowBQYDK2VwAyEAmPuAonWch+gUjPLWItH8Cb5TnNUhOxTnCS+0e+qL64Q='),
-  [STANDBY_KEY_ID]: publicKey('MCowBQYDK2VwAyEAal8HlkfoyUM1KnjT4CUgA4ODfQqBHpE8yhSkJME3FhY='),
+  [ACTIVE_KEY_ID]: publicKey('MCowBQYDK2VwAyEAs2IqFaGVt2QqVeat5pvNCdgjjNxeWflplT78Rp5aXW4='),
+  [STANDBY_KEY_ID]: publicKey('MCowBQYDK2VwAyEAE92vo55MmJeppbTAvhl/V6AZDwl31hZ2jRBHz5taqM8='),
 });
 
 function canonicalize(value) {
