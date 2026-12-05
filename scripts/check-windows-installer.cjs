@@ -6,11 +6,13 @@ const pkg = require('../package.json');
 const root = path.resolve(__dirname, '..');
 const releaseVersion = pkg.version.replace(/^(\d+\.\d+)\.0$/, '$1');
 const setupName = `hongguo-downloader-${releaseVersion}-win-x64-setup.exe`;
+// 升级基线：必须是仓库里仍然存在的上一个公开安装包。
+// 1.80 的 Release 已被删除（下载 404），改用 8.6 作为基线。
 const previousRelease = {
-  version: '1.80.0',
-  url: 'https://github.com/nimalaoob/hongguo-drama/releases/download/v1.80/hongguo-downloader-1.80.0-win-x64-setup.exe',
-  // GitHub release asset 655494674, verified against the release API.
-  sha256: '37b2b54f68648eff6d4b29f221f90681e55a304aaf5a6720ebfc83d702c29b06',
+  version: '8.6.0',
+  url: 'https://github.com/nimalaoob/hongguo-drama/releases/download/v8.6/hongguo-downloader-8.6-win-x64-setup.exe',
+  // Release 469995860 的 asset 835246156，已按发布 API 与实下载核对。
+  sha256: '37c8aba4fe28cec5b701c2e8e02df04601b805a78b0fd904f3ff8123bc1bbfce',
 };
 
 function checkConfig() {
@@ -191,17 +193,17 @@ async function runInstallerCheck() {
     await launch(previousRelease.version);
     assert.equal((await evaluate('(async () => { const settings = await window.electronAPI.getSettings(); return window.electronAPI.saveSettings({ ...settings, download_quality: "1080p" }); })()')).success, true);
     assert.equal((await evaluate(`window.electronAPI.savePlaybackPosition(${JSON.stringify(historyId)}, 2, 37.5)`)).success, true);
-    assert.equal(await evaluate('localStorage.setItem("hongguo-upgrade-smoke", "from-1.80"); localStorage.getItem("hongguo-upgrade-smoke")'), 'from-1.80');
+    assert.equal(await evaluate('localStorage.setItem("hongguo-upgrade-smoke", "from-8.6"); localStorage.getItem("hongguo-upgrade-smoke")'), 'from-8.6');
     const oldHistory = (await evaluate('window.electronAPI.getWatchHistory()')).results;
     assert.equal(oldHistory.length, 1);
     assert.equal(oldHistory[0].series_id, historyId);
     assert.equal(oldHistory[0].currentTime, 37.5);
     await quitAppNormally();
-    result.checks.push('Real SHA256-pinned 1.80 NSIS installs, reports 1.80.0, saves settings and viewing history, and quits normally');
+    result.checks.push('Real SHA256-pinned 8.6 NSIS installs, reports 8.6.0, saves settings and viewing history, and quits normally');
     install();
     await launch();
     assert.equal((await evaluate('window.electronAPI.getSettings()')).download_quality, '1080p');
-    assert.equal(await evaluate('localStorage.getItem("hongguo-upgrade-smoke")'), 'from-1.80');
+    assert.equal(await evaluate('localStorage.getItem("hongguo-upgrade-smoke")'), 'from-8.6');
     const upgradedHistory = (await evaluate('window.electronAPI.getWatchHistory()')).results;
     assert.equal(upgradedHistory.length, oldHistory.length, 'Upgrade must retain every history row');
     for (const oldRecord of oldHistory) {
@@ -213,9 +215,9 @@ async function runInstallerCheck() {
     assert.equal(fs.readFileSync(retainedFile, 'utf8'), 'Existing download must survive installation');
     await quitAppNormally();
     result.crossVersionUpgradeTested = true;
-    result.checks.push(`Real 1.80.0 → ${pkg.version} NSIS upgrade reports the new version and retains settings, viewing history, local storage and existing download`);
+    result.checks.push(`Real 8.6.0 → ${pkg.version} NSIS upgrade reports the new version and retains settings, viewing history, local storage and existing download`);
     result.passed = true;
-    console.log('Windows NSIS smoke: PASS (installation, launch, metadata, same-version retention, real 1.80 upgrade retention)');
+    console.log('Windows NSIS smoke: PASS (installation, launch, metadata, same-version retention, real 8.6 upgrade retention)');
   } catch (error) {
     result.error = error.stack;
     throw error;
