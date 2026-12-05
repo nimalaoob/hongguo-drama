@@ -8,7 +8,7 @@
 
 ```sh
 # 拉取（替换成实际仓库名）
-docker pull nimalaoob/hongguo-drama:8.7
+docker pull chensict/hongguo-drama:8.7
 ```
 
 标签规则：`8.7`（小版本）、`8.7.0`（完整版本）、`latest` 三个标签指向同一镜像。建议固定用 `8.7` 这类小版本号，不要用 `latest`，避免上游更新时被意外换掉。
@@ -28,7 +28,7 @@ PGID=1000
 BIND_ADDRESS=127.0.0.1
 PORT=3000
 # 可选：覆盖镜像地址，固定到某个版本
-# HONGGUO_IMAGE=docker.io/nimalaoob/hongguo-drama:8.7
+# HONGGUO_IMAGE=docker.io/chensict/hongguo-drama:8.7
 ```
 
 ```sh
