@@ -69,7 +69,26 @@ Windows 构建沿用 `skip_playback=true`：托管 CI 出口被上游限流，�
 
 ## 验证记录
 
-待 CI 完成后回填：单元测试数、Windows 候选 run ID、Docker 候选 run ID、三条 digest。
+| 项目 | 结果 |
+|---|---|
+| 版本门禁 `check-release-version` | PASS 5041 组 |
+| 发行配置 `check-windows-installer --config` | PASS |
+| 下载安全 `check-download-safety` | PASS（132 → 133 项，含多季目录断言） |
+| 下载管理 `check-download-manager` | 25/25 |
+| NAS 导出 `check-nas-export` | 16/16 |
+| 取源路由 `check-source-routing` | 4/4 |
+| Windows 候选 run | `47632533387` success（打包 / 安装 / 同版本重装 / 8.7→8.7.1 升级继承 / 启动冒烟） |
+| Docker 候选 run | `47632558627` success |
+| 冻结源码 | `17a6d665879b4ffa73fb71eeab3aeae58057254a` |
+| Release | ID `471061834`，10 份附件，已公开并设 Latest |
+| Windows SHA256 | 9 份全部与 `WINDOWS-SHA256SUMS.txt` 一致 |
+| 匿名下载核验 | setup.exe / zip / latest.yml 均 200；setup.exe SHA256 `10a99fda…` 与公布值一致 |
+| Docker digest | `sha256:548f8776fd17280dc3bd17a257a958eb85de3cb413f6f16da5e27d0ec1698291`，`8.7.1` / `latest` 同一 digest |
+
+已知基线失败两项，与本次无关：
+
+- `src/native/download-temporary.test.cjs` — Node 26 的 FileHandle GC 报错（CI 用 Node 22 通过）
+- `scripts/check-player-online-quality.cjs` — 画质阶梯只到 1080p→720p，缺 `auto`（E-4，接管前即失败，需真机验证）
 
 ## 已知限制
 
