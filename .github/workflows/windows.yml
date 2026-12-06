@@ -216,7 +216,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist/windows-release | Out-Null
-          $version = (Get-Content package.json | ConvertFrom-Json).version -replace '^(\d+\.\d+)\.0$', '$1'
+          $version = (Get-Content package.json | ConvertFrom-Json).version -replace '\.0$', ''
           Copy-Item "dist/红果短剧-$version-便携版.exe" "dist/windows-release/hongguo-downloader-$version-win-x64.exe"
           Compress-Archive -LiteralPath "dist/windows-release/hongguo-downloader-$version-win-x64.exe" -DestinationPath "dist/windows-release/hongguo-downloader-$version-win-x64.zip"
           Copy-Item "dist/hongguo-downloader-$version-win-x64-setup.exe" dist/windows-release/

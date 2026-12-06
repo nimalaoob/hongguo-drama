@@ -1,0 +1,10 @@
+{
+  "publicVersion": "8.7.1",
+  "internalVersion": "8.7.1",
+  "desktopBuild": "8.7.2",
+  "platforms": [
+    "Windows x64"
+  ],
+  "status": "maintenance-patch",
+  "note": "维护补丁：把 8.7 之后未随包发布的三项下载体验改进（分季目录 / poster.jpg 封面 / 下载管理按剧聚合）交付到安装包。macOS/Linux 仍未发布。"
+}

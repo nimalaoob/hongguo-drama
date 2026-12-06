@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { availableRelease } = require('../src/native/app-update');
 
-const ordered = ['1.7', '1.8', '1.9', '1.71', '1.74', '1.75', '1.75.1', '1.76', '1.99', '1.100', '2.0', '2.9', '3.0', '3.1', '3.2', '3.3', '3.4', '3.5', '3.6', '3.7', '3.8', '3.9', '4.0', '4.1', '4.2', '4.3', '4.4', '4.5', '4.6', '4.7', '4.8', '4.9', '5.0', '5.1', '5.2', '5.3', '5.4', '5.5', '5.6', '5.7', '5.8', '5.9', '6.0', '6.1', '6.2', '6.3', '6.4', '6.5', '6.6', '6.7', '6.8', '6.9', '7.0', '7.1', '7.2', '7.3', '7.4', '7.5', '7.6', '7.7', '7.8', '7.9', '8.0', '8.1', '8.2', '8.3', '8.4', '8.5', '8.6', '8.7'];
+const ordered = ['1.7', '1.8', '1.9', '1.71', '1.74', '1.75', '1.75.1', '1.76', '1.99', '1.100', '2.0', '2.9', '3.0', '3.1', '3.2', '3.3', '3.4', '3.5', '3.6', '3.7', '3.8', '3.9', '4.0', '4.1', '4.2', '4.3', '4.4', '4.5', '4.6', '4.7', '4.8', '4.9', '5.0', '5.1', '5.2', '5.3', '5.4', '5.5', '5.6', '5.7', '5.8', '5.9', '6.0', '6.1', '6.2', '6.3', '6.4', '6.5', '6.6', '6.7', '6.8', '6.9', '7.0', '7.1', '7.2', '7.3', '7.4', '7.5', '7.6', '7.7', '7.8', '7.9', '8.0', '8.1', '8.2', '8.3', '8.4', '8.5', '8.6', '8.7', '8.7.1'];
 let checks = 0;
 for (let current = 0; current < ordered.length; current++) {
   for (let next = 0; next < ordered.length; next++) {
@@ -22,11 +22,11 @@ for (const flags of [{ prerelease: true }, { draft: true }]) {
 }
 const pkg = require('../package.json');
 const lock = require('../package-lock.json');
-assert.equal(pkg.version, '8.7.0', 'Current source release target must be 8.7.0');
-assert.equal(pkg.build.buildVersion, '8.7.1', 'Current desktop build target must be 8.7.1');
+assert.equal(pkg.version, '8.7.1', 'Current source release target must be 8.7.1');
+assert.equal(pkg.build.buildVersion, '8.7.2', 'Current desktop build target must be 8.7.2');
 assert.equal(lock.version, pkg.version, 'Lockfile version must match the release');
 assert.equal(lock.packages[''].version, pkg.version, 'Lockfile root package must match the release');
-assert.match(pkg.version, /^\d+\.\d+\.0$/, 'Release versions use two public components and an internal zero patch');
+assert.match(pkg.version, /^\d+\.\d+(?:\.\d+)?$/, 'Release versions are public two-part, optionally with a maintenance patch');
 const publicVersion = pkg.version.replace(/\.0$/, '');
 assert.equal(availableRelease({ tag_name: 'v2.0' }, '1.80.0').version, '2.0');
 assert.equal(availableRelease({ tag_name: 'v2.0' }, '2.0.0'), null);
@@ -170,5 +170,9 @@ assert.equal(availableRelease({ tag_name: 'v8.6' }, '8.5.0').version, '8.6');
 assert.equal(availableRelease({ tag_name: 'v8.7' }, '8.6.0').version, '8.7');
 for (const current of ['8.6', '8.6.0']) for (const tag of ['v8.6', '8.6', 'v8.6.0', '8.6.0']) assert.equal(availableRelease({ tag_name: tag }, current), null);
 for (const current of ['8.7', '8.7.0']) for (const tag of ['v8.7', '8.7', 'v8.7.0', '8.7.0']) assert.equal(availableRelease({ tag_name: tag }, current), null);
+assert.equal(availableRelease({ tag_name: 'v8.7.1' }, '8.7.0').version, '8.7.1');
+assert.equal(availableRelease({ tag_name: 'v8.7.1' }, '8.7.1'), null);
+assert.equal(availableRelease({ tag_name: 'v8.7.1' }, '8.7').version, '8.7.1');
+assert.equal(availableRelease({ tag_name: 'v8.7.0' }, '8.7.1'), null);
 
 console.log(`PASS ${checks} version pairs, equivalent versions, invalid versions and unpublished releases (8.6 official)`);

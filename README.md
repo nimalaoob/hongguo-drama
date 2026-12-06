@@ -33,24 +33,28 @@
 
 ## 下载与安装
 
-**当前版本：8.6**（内部 `8.6.0`，桌面构建 `8.6.1`）。
+**当前版本：8.7.1**（内部 `8.7.1`，桌面构建 `8.7.2`）。
 
 > ⚠️ **本版目前只提供 Windows x64 产物。**
-> macOS 与 Linux 需要单独在对应平台上构建，本仓库尚未发布这两个平台的 8.6 附件；
+> macOS 与 Linux 需要单独在对应平台上构建，本仓库尚未发布这两个平台的 8.7 附件；
 > 需要其他平台请继续使用上游 [v8.5 发行页](https://github.com/jackotom/hongguo-drama/releases/tag/v8.5)，或按[从源码构建 Mac 版](#从源码构建-mac-版) / [从源码构建 Windows 版](#从源码构建-windows-版) 自行构建。
 
-8.6 新增**本地剧库**页面：把已下载到本机的短剧做成海报卡片墙，按季切换、显示已下载/总集数、缺集提示，可直接补下载缺失集数并在应用内播放。
+8.7.1 把三项下载体验改进真正发到安装包：
 
-| 平台 | 8.6 附件（文件名见右） | 状态 |
+- **分季目录**：下载目录统一为 `剧名/Season NN/`，剧名自动剥掉「第 N 季」后缀，多季共用同一个剧目录，不再分裂成多个顶层文件夹；文件名为 `剧名_S01E001.mp4`。
+- **封面固定命名**：封面默认存成 `poster.jpg`（PNG/WebP 保留真实后缀），放在剧根目录，刮削器可直接识别。
+- **下载管理按剧查看**：默认按剧聚合成卡片，显示 `已下/总集` 与缺失集数；点开可看缺哪几集，并一键「补齐本季」。
+
+| 平台 | 8.7.1 附件（文件名见右） | 状态 |
 |---|---|---|
-| Windows x64 | [发行页下载](https://github.com/nimalaoob/hongguo-drama/releases/tag/v8.6.0)<br>`hongguo-downloader-8.6.0-win-x64-setup.exe`（安装版）<br>`hongguo-downloader-8.6.0-win-x64-portable.exe`（便携版） | 已上传；EXE 未签名 |
+| Windows x64 | [发行页下载](https://github.com/nimalaoob/hongguo-drama/releases/tag/v8.7.1)<br>`hongguo-downloader-8.7.1-win-x64-setup.exe`（安装版）<br>`hongguo-downloader-8.7.1-win-x64.zip`（便携版） | 已上传；EXE 未签名 |
 | macOS arm64 / x64 | — | **未发布**，需在 macOS 上构建 |
 | Linux x64 | — | **未发布**，`npm run build:linux` |
 
-> 注：v8.6.0 已发布的附件名带三段版本号（`8.6.0`）；自下一次构建起，产物名统一为两段式 `8.6`
-> （`hongguo-downloader-8.6-win-x64-setup.exe`），与 `v8.5.0` 及发行流水线的命名约定一致。
+> 注：v8.7.0 及更早的附件名是两段式（`8.7`）；自 8.7.1 起产物名带维护补丁号
+> （`hongguo-downloader-8.7.1-win-x64-setup.exe`），以区分同一个小版本内的修复。
 
-[8.6发行页](https://github.com/nimalaoob/hongguo-drama/releases/tag/v8.6.0)。上游部分片源仍可能限流、404、仅预览、空响应或 CDN 超时，不保证所有内容永久可播。
+[8.7.1发行页](https://github.com/nimalaoob/hongguo-drama/releases/tag/v8.7.1)。上游部分片源仍可能限流、404、仅预览、空响应或 CDN 超时，不保证所有内容永久可播。
 
 **Android手机APK／Android TV版：** 请前往 [N3urda/hongguoTV](https://github.com/N3urda/hongguoTV) 下载。该项目独立维护；版本、兼容性与测试状态以该项目发布页为准，不计入本项目的四平台附件或验收。
 

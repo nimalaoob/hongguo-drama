@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const pkg = require('../package.json');
 const root = path.resolve(__dirname, '..');
-const releaseVersion = pkg.version.replace(/^(\d+\.\d+)\.0$/, '$1');
+const releaseVersion = pkg.version.replace(/\.0$/, '');
 const setupName = `hongguo-downloader-${releaseVersion}-win-x64-setup.exe`;
 // 升级基线：必须是仓库里仍然存在的上一个公开安装包。
 // 1.80 的 Release 已被删除（下载 404），改用 8.6 作为基线。

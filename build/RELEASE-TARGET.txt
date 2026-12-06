@@ -1,4 +1,4 @@
-Hongguo Drama 8.6 (Official Release)
-Internal version: 8.6.0
-Desktop build: 8.6.1
-Platforms: macOS arm64, macOS x64, Windows x64, Linux x64 AppImage
+Hongguo Drama 8.7.1 (Maintenance Release)
+Internal version: 8.7.1
+Desktop build: 8.7.2
+Platforms: Windows x64 (published); macOS arm64/x64 and Linux x64 built separately
